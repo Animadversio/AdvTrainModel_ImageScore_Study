@@ -38,13 +38,9 @@ echo "Node:           $SLURMD_NODENAME"
 echo "GPU:            $(nvidia-smi --query-gpu=name --format=csv,noheader)"
 echo "Start:          $(date)"
 
-# ---- Auto step size: 2.5 * eps / steps ----
-# (matches the default in the script, but explicit for logging)
-EPS=0.5
-ATTACK_LR=$(python -c "print(round(2.5 * $EPS / $ATTACK_STEPS, 6))")
-echo "Attack LR:      $ATTACK_LR"
-
 # ---- Train (checkpoints go to local /tmp to avoid Lustre I/O errors) ----
+# attack-lr is intentionally omitted — the script auto-computes 2.5*eps/steps
+EPS=0.5
 python $REPO/scripts/train_cifar10_adv_standalone.py \
     --data          $DATA_DIR \
     --out-dir       $LOCAL_OUT \
@@ -52,7 +48,6 @@ python $REPO/scripts/train_cifar10_adv_standalone.py \
     --constraint    2 \
     --eps           $EPS \
     --attack-steps  $ATTACK_STEPS \
-    --attack-lr     $ATTACK_LR \
     --epochs        150 \
     --batch-size    512 \
     --lr            0.2 \
