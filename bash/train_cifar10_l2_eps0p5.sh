@@ -17,9 +17,12 @@ mamba activate torch2
 REPO=/n/home12/binxuwang/Github/adv_train_image_score_study
 STORE_DIR=/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang
 DATA_DIR=$STORE_DIR/Datasets
-OUT_DIR=$STORE_DIR/DL_Projects/adv_train_image_score_study
+FINAL_DIR=$STORE_DIR/DL_Projects/adv_train_image_score_study
+# Use local /tmp for checkpoint writes to avoid Lustre I/O errors on frequent small writes
+LOCAL_OUT=/tmp/adv_train_${SLURM_JOB_ID}
 
-mkdir -p $OUT_DIR
+mkdir -p $FINAL_DIR
+mkdir -p $LOCAL_OUT
 mkdir -p $REPO/bash/logs
 
 echo "Job ID: $SLURM_JOB_ID"
@@ -27,10 +30,10 @@ echo "Node:   $SLURMD_NODENAME"
 echo "GPU:    $(nvidia-smi --query-gpu=name --format=csv,noheader)"
 echo "Start:  $(date)"
 
-# ---- Train ----
+# ---- Train (checkpoints go to local /tmp) ----
 python $REPO/scripts/train_cifar10_adv.py \
     --data      $DATA_DIR \
-    --out-dir   $OUT_DIR \
+    --out-dir   $LOCAL_OUT \
     --constraint 2 \
     --eps       0.5 \
     --attack-steps 7 \
@@ -40,4 +43,9 @@ python $REPO/scripts/train_cifar10_adv.py \
     --workers   16 \
     --save-ckpt-iters 10
 
+echo "Training done: $(date)"
+
+# ---- Copy results to permanent storage ----
+echo "Copying results to $FINAL_DIR ..."
+rsync -av $LOCAL_OUT/ $FINAL_DIR/
 echo "Done: $(date)"
