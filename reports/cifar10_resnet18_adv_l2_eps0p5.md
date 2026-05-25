@@ -68,25 +68,32 @@ Clean val accuracy (blue solid), adversarial val accuracy (red solid), and clean
 
 ## Input Gradient Visualizations
 
-One validation image per class, with `d(logit[true_class])/d(input)` saliency maps. Three normalization modes:
+One validation image per class, with `d(logit[true_class])/d(input)` saliency maps computed at two checkpoints.
+Three normalization modes (see `scripts/visualize_input_gradients.py --norm`):
 
-**`rgb_abs`** — absolute gradient, 99th-percentile clip per image, RGB color:
+- `rgb_abs`: `abs(grad)`, 99th-percentile clip per image, RGB color
+- `gray`: L2 norm across color channels → grayscale magnitude
+- `signed_gray`: `0.5 + 0.5 * (grad / p99)` — signed gradient on gray background; warm = positive, cool = negative
 
-![rgb_abs gradients](../figures/grad_rgb_abs.png)
+Note: mean_abs gradient doubles from ep54 (0.051) to ep150 (0.107), indicating sharper, more localized feature detectors after full training.
 
-**`gray`** — L2 norm across color channels (grayscale magnitude):
+### Epoch 54 — Best Adversarial Accuracy (68.52%)
 
-![gray gradients](../figures/grad_gray.png)
+| rgb_abs | gray | signed_gray |
+|---|---|---|
+| ![](../figures/best_ep54_rgb_abs.png) | ![](../figures/best_ep54_gray.png) | ![](../figures/best_ep54_signed_gray.png) |
 
-**`signed_gray`** — signed gradient added to 0.5 gray background; positive gradient = warm (above 0.5), negative = cool (below 0.5). Most informative mode:
+### Epoch 150 — Final Checkpoint
 
-![signed_gray gradients](../figures/grad_signed_gray.png)
+| rgb_abs | gray | signed_gray |
+|---|---|---|
+| ![](../figures/final_ep150_rgb_abs.png) | ![](../figures/final_ep150_gray.png) | ![](../figures/final_ep150_signed_gray.png) |
 
-**`signed_gray` + SmoothGrad (n=10, σ=0.05)** — average over 10 copies with Gaussian noise σ=0.05:
+### Epoch 54 — signed_gray + SmoothGrad (n=10, σ=0.05)
+
+Average over 10 noised inputs for reduced noise in gradient maps:
 
 ![signed_gray smoothed gradients](../figures/grad_signed_gray_smooth10.png)
-
-Generated with `scripts/visualize_input_gradients.py`. Checkpoint used: epoch 54 (best adv accuracy).
 
 ---
 
