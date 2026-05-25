@@ -50,6 +50,17 @@ def get_args():
     p.add_argument('--seed',  type=int, default=0)
     p.add_argument('--upsample', type=int, default=6,
                    help='Upsample factor for tiny CIFAR images in display')
+    p.add_argument('--smooth', type=int, default=1,
+                   help='Number of noised copies to average gradients over (SmoothGrad). '
+                        '1 = no smoothing (default). Noise std = smooth-eps * input range.')
+    p.add_argument('--smooth-eps', type=float, default=0.05,
+                   help='Noise std for SmoothGrad (fraction of [0,1] range, default 0.05)')
+    p.add_argument('--norm', type=str, default='signed_gray',
+                   choices=['rgb_abs', 'gray', 'signed_gray'],
+                   help='Gradient normalization mode: '
+                        'rgb_abs = abs(grad) clipped at 99th pct (default); '
+                        'gray = L2 norm across channels (grayscale); '
+                        'signed_gray = 0.5 + signed grad, shows pos/neg as warm/cool colors')
     return p.parse_args()
 
 
@@ -72,45 +83,78 @@ def pick_one_per_class(data_path, seed=0):
     return torch.stack(imgs), torch.tensor(labels)   # (10, 3, 32, 32), (10,)
 
 
-def compute_input_gradients(model, imgs, labels):
+def compute_input_gradients(model, imgs, labels, n_smooth=1, noise_std=0.05):
     """
     Returns d(logit[label]) / d(input) for each image.
+    If n_smooth > 1, averages gradients over n_smooth copies with Gaussian noise
+    of std=noise_std added to the input (SmoothGrad).
     Shape: (10, 3, 32, 32)
     """
     model.eval()
-    inp = imgs.cuda().requires_grad_(True)
     tgt = labels.cuda()
+    grad_acc = None
 
-    # Forward through AttackerModel (normalizes internally, returns logits)
-    output = model(inp, with_image=False)
-    logits = output[0] if isinstance(output, tuple) else output
+    for _ in range(n_smooth):
+        if n_smooth > 1:
+            noise = torch.randn_like(imgs) * noise_std
+            inp = (imgs + noise).clamp(0, 1).cuda().requires_grad_(True)
+        else:
+            inp = imgs.cuda().requires_grad_(True)
 
-    # Gradient of correct-class logit w.r.t. input
-    scores = logits[range(len(tgt)), tgt]
-    scores.sum().backward()
+        # Forward through AttackerModel (normalizes internally, returns logits)
+        output = model(inp, with_image=False)
+        logits = output[0] if isinstance(output, tuple) else output
 
-    grad = inp.grad.detach().cpu()   # (10, 3, 32, 32)
-    return grad
+        # Gradient of correct-class logit w.r.t. input
+        scores = logits[range(len(tgt)), tgt]
+        scores.sum().backward()
+
+        g = inp.grad.detach().cpu()
+        grad_acc = g if grad_acc is None else grad_acc + g
+
+    return grad_acc / n_smooth  # (10, 3, 32, 32)
 
 
-def normalize_grad_for_display(grad):
+def normalize_grad_for_display(grad, mode='rgb_abs'):
     """
     Normalize gradient for visualization.
-    Options tried:
-      - abs + per-image 99th-percentile clip + rescale → good contrast
-    Returns (10, H, W, 3) uint8.
-    """
-    # Take absolute value
-    g = grad.abs()  # (10, 3, H, W)
 
+    Modes:
+      rgb_abs    : abs(grad), per-image 99th-pct clip, RGB color (default)
+      gray       : L2 norm across channels → grayscale replicated to RGB
+      signed_gray: 0.5 + signed grad scaled by 99th-pct of abs, so positive
+                   gradients go warm (>0.5) and negative go cool (<0.5), colorful
+
+    Returns list of (H, W, 3) float32 arrays in [0, 1].
+    """
     imgs_out = []
-    for i in range(g.shape[0]):
-        gi = g[i]  # (3, H, W)
-        # Per-image: clip at 99th percentile, then rescale to [0, 1]
-        p99 = torch.quantile(gi, 0.99)
-        gi = (gi / (p99 + 1e-8)).clamp(0, 1)
-        # Convert to HWC
-        imgs_out.append(gi.permute(1, 2, 0).numpy())
+    for i in range(grad.shape[0]):
+        g = grad[i]  # (3, H, W)
+
+        if mode == 'rgb_abs':
+            g = g.abs()
+            p99 = torch.quantile(g, 0.99)
+            g = (g / (p99 + 1e-8)).clamp(0, 1)
+            imgs_out.append(g.permute(1, 2, 0).numpy())
+
+        elif mode == 'gray':
+            # L2 norm across color channels → single-channel magnitude
+            mag = g.norm(dim=0, keepdim=True)  # (1, H, W)
+            p99 = torch.quantile(mag, 0.99)
+            mag = (mag / (p99 + 1e-8)).clamp(0, 1)
+            mag_rgb = mag.repeat(3, 1, 1)  # replicate to RGB for imshow
+            imgs_out.append(mag_rgb.permute(1, 2, 0).numpy())
+
+        elif mode == 'signed_gray':
+            # Scale by 99th percentile of absolute value, then add to 0.5 gray
+            # Positive grad → above 0.5 (warm), negative → below 0.5 (cool)
+            p99 = torch.quantile(g.abs(), 0.99)
+            g_scaled = g / (p99 + 1e-8)          # signed, ~[-1, 1]
+            g_disp = (0.5 + 0.5 * g_scaled).clamp(0, 1)  # [0, 1]
+            imgs_out.append(g_disp.permute(1, 2, 0).numpy())
+
+        else:
+            raise ValueError(f"Unknown norm mode: {mode}")
 
     return imgs_out  # list of (H, W, 3) in [0,1]
 
@@ -208,16 +252,20 @@ def main():
     imgs, labels = pick_one_per_class(args.data, seed=args.seed)
     print(f"Val images: {imgs.shape}  labels: {labels.tolist()}")
 
-    # Compute gradients
-    grads = compute_input_gradients(model, imgs, labels)
+    # Compute gradients (optionally smoothed)
+    if args.smooth > 1:
+        print(f"SmoothGrad: n={args.smooth}  noise_std={args.smooth_eps}")
+    grads = compute_input_gradients(model, imgs, labels,
+                                    n_smooth=args.smooth, noise_std=args.smooth_eps)
     print(f"Gradients: min={grads.min():.4f}  max={grads.max():.4f}  "
           f"mean_abs={grads.abs().mean():.4f}")
 
     # Normalize for display
-    grad_imgs = normalize_grad_for_display(grads)
+    grad_imgs = normalize_grad_for_display(grads, mode=args.norm)
 
     # Build label
-    label = args.label or f"ResNet18 CIFAR-10 | epoch={epoch} | d(logit)/d(input)"
+    smooth_str = f" smooth×{args.smooth}(σ={args.smooth_eps})" if args.smooth > 1 else ""
+    label = args.label or f"ResNet18 CIFAR-10 | epoch={epoch} | d(logit)/d(input) [{args.norm}{smooth_str}]"
 
     # Plot
     fig = make_grid_figure(imgs, grad_imgs, labels.tolist(),
