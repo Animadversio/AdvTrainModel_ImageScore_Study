@@ -37,6 +37,7 @@ python $REPO/scripts/train_cifar10_adv.py \
     --epochs    150 \
     --batch-size 512 \
     --lr        0.2 \
-    --workers   16
+    --workers   16 \
+    --save-ckpt-iters 10
 
 echo "Done: $(date)"
