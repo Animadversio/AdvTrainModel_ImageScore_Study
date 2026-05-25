@@ -3,7 +3,7 @@
 #SBATCH -p kempner_h100
 #SBATCH --mem 64gb
 #SBATCH -c 16
-#SBATCH -t 12:00:00
+#SBATCH -t 02:00:00
 #SBATCH --gres=gpu:1
 #SBATCH -A kempner_binxuwang_lab
 #SBATCH -o /n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_cifar10_adv_l2_0p5.log
@@ -35,8 +35,8 @@ python $REPO/scripts/train_cifar10_adv.py \
     --eps       0.5 \
     --attack-steps 7 \
     --epochs    150 \
-    --batch-size 128 \
-    --lr        0.1 \
-    --workers   8
+    --batch-size 512 \
+    --lr        0.2 \
+    --workers   16
 
 echo "Done: $(date)"
