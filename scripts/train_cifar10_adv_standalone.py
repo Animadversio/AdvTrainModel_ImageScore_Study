@@ -1,0 +1,502 @@
+"""
+Self-contained adversarial training of ResNet18 on CIFAR-10.
+
+No dependency on the MadryLab robustness library or cox. Uses only
+PyTorch + torchvision + standard library.
+
+Implements:
+  - CIFAR-adapted ResNet18 (3x3 stem, no maxpool — matches robustness lib)
+  - PGD attack for L2 and L-inf threat models
+  - Standard adversarial training loop with use_best, random_start
+  - SGD + StepLR schedule, CSV logging, best/periodic checkpointing
+
+Usage:
+    # L2 eps=0.5, matching the library-based run
+    python scripts/train_cifar10_adv_standalone.py \\
+        --data /path/to/datasets \\
+        --out-dir /tmp/adv_standalone \\
+        --constraint 2 --eps 0.5 --attack-steps 7 \\
+        --epochs 150 --batch-size 512 --lr 0.2
+
+    # L-inf eps=8/255
+    python scripts/train_cifar10_adv_standalone.py \\
+        --constraint inf --eps 0.03137
+
+    # Standard (non-adversarial) training
+    python scripts/train_cifar10_adv_standalone.py --adv-train 0
+
+    # Smoke test
+    python scripts/train_cifar10_adv_standalone.py --smoke-test
+"""
+
+import argparse
+import csv
+import math
+import os
+import sys
+import time
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.optim import SGD
+from torch.optim.lr_scheduler import StepLR
+from torchvision import datasets, transforms
+
+# ---------------------------------------------------------------------------
+# CIFAR-10 constants (from robustness lib / standard literature)
+# ---------------------------------------------------------------------------
+CIFAR_MEAN = torch.tensor([0.4914, 0.4822, 0.4465])
+CIFAR_STD  = torch.tensor([0.2023, 0.1994, 0.2010])
+
+STORE_DIR   = "/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang"
+DEFAULT_DATA = os.path.join(STORE_DIR, "Datasets")
+DEFAULT_OUT  = os.path.join(STORE_DIR, "DL_Projects", "adv_train_image_score_study")
+
+
+# ---------------------------------------------------------------------------
+# CIFAR ResNet18
+# Matches the robustness library: 3x3 stem (stride=1), no maxpool.
+# ---------------------------------------------------------------------------
+
+class BasicBlock(nn.Module):
+    expansion = 1
+
+    def __init__(self, in_planes, planes, stride=1):
+        super().__init__()
+        self.conv1 = nn.Conv2d(in_planes, planes, 3, stride=stride, padding=1, bias=False)
+        self.bn1   = nn.BatchNorm2d(planes)
+        self.conv2 = nn.Conv2d(planes, planes, 3, stride=1, padding=1, bias=False)
+        self.bn2   = nn.BatchNorm2d(planes)
+        self.shortcut = nn.Sequential()
+        if stride != 1 or in_planes != planes:
+            self.shortcut = nn.Sequential(
+                nn.Conv2d(in_planes, planes, 1, stride=stride, bias=False),
+                nn.BatchNorm2d(planes))
+
+    def forward(self, x):
+        out = F.relu(self.bn1(self.conv1(x)))
+        out = self.bn2(self.conv2(out))
+        return F.relu(out + self.shortcut(x))
+
+
+class ResNet18(nn.Module):
+    """CIFAR-adapted ResNet18: 3×3 stem, stride=1, no maxpool."""
+
+    def __init__(self, num_classes=10):
+        super().__init__()
+        self.in_planes = 64
+        self.conv1  = nn.Conv2d(3, 64, 3, stride=1, padding=1, bias=False)
+        self.bn1    = nn.BatchNorm2d(64)
+        self.layer1 = self._make_layer(64,  2, stride=1)
+        self.layer2 = self._make_layer(128, 2, stride=2)
+        self.layer3 = self._make_layer(256, 2, stride=2)
+        self.layer4 = self._make_layer(512, 2, stride=2)
+        self.linear = nn.Linear(512, num_classes)
+
+    def _make_layer(self, planes, num_blocks, stride):
+        layers = [BasicBlock(self.in_planes, planes, stride)]
+        self.in_planes = planes
+        for _ in range(num_blocks - 1):
+            layers.append(BasicBlock(planes, planes, 1))
+        return nn.Sequential(*layers)
+
+    def forward(self, x):
+        out = F.relu(self.bn1(self.conv1(x)))
+        out = self.layer1(out)
+        out = self.layer2(out)
+        out = self.layer3(out)
+        out = self.layer4(out)
+        out = F.adaptive_avg_pool2d(out, 1).flatten(1)
+        return self.linear(out)
+
+
+# ---------------------------------------------------------------------------
+# Input normalization (baked into the model wrapper)
+# ---------------------------------------------------------------------------
+
+class NormalizedModel(nn.Module):
+    """Wraps a model with fixed per-channel normalization."""
+
+    def __init__(self, model, mean, std):
+        super().__init__()
+        self.model = model
+        self.register_buffer('mean', mean.view(1, 3, 1, 1))
+        self.register_buffer('std',  std.view(1, 3, 1, 1))
+
+    def forward(self, x):
+        return self.model((x - self.mean) / self.std)
+
+
+# ---------------------------------------------------------------------------
+# PGD attack  (L2 and L-inf)
+# ---------------------------------------------------------------------------
+
+def pgd_attack(model, x, y, constraint, eps, step_size, n_steps,
+               random_start=True, use_best=True):
+    """
+    Untargeted PGD attack maximizing cross-entropy loss.
+
+    Args:
+        model       : normalized model, eval mode
+        x           : clean images in [0,1], shape (N,3,H,W)
+        y           : true labels, shape (N,)
+        constraint  : '2' or 'inf'
+        eps         : perturbation budget
+        step_size   : per-step size
+        n_steps     : number of PGD iterations
+        random_start: start from a random point in the ball
+        use_best    : return highest-loss iterate per sample
+
+    Returns:
+        Adversarial examples in [0,1], shape (N,3,H,W)
+    """
+    model.eval()
+    x_orig = x.detach()
+
+    # --- random start ---
+    if random_start:
+        if constraint == 'inf':
+            delta = (2 * torch.rand_like(x) - 1) * eps
+        else:  # L2
+            l = x.ndim - 1
+            noise = torch.randn_like(x)
+            norm  = noise.view(noise.shape[0], -1).norm(dim=1).view(-1, *([1]*l))
+            delta = eps * noise / (norm + 1e-10)
+        x_adv = (x_orig + delta).clamp(0, 1)
+    else:
+        x_adv = x_orig.clone()
+
+    best_loss = torch.full((x.shape[0],), -1e9, device=x.device)
+    best_x    = x_adv.clone()
+
+    criterion = nn.CrossEntropyLoss(reduction='none')
+
+    for _ in range(n_steps):
+        x_adv = x_adv.detach().requires_grad_(True)
+        logits = model(x_adv)
+        losses = criterion(logits, y)
+        losses.mean().backward()
+
+        with torch.no_grad():
+            grad = x_adv.grad
+
+            # --- step in threat model ---
+            if constraint == 'inf':
+                x_adv = x_adv + step_size * grad.sign()
+            else:  # L2: normalized gradient step
+                l = grad.ndim - 1
+                g_norm = grad.view(grad.shape[0], -1).norm(dim=1).view(-1, *([1]*l))
+                x_adv = x_adv + step_size * grad / (g_norm + 1e-10)
+
+            # --- project back into ball ---
+            delta = x_adv - x_orig
+            if constraint == 'inf':
+                delta = delta.clamp(-eps, eps)
+            else:  # L2
+                l = delta.ndim - 1
+                d_norm = delta.view(delta.shape[0], -1).norm(dim=1).view(-1, *([1]*l))
+                delta  = delta * (eps / d_norm.clamp(min=eps)).clamp(max=1)
+            x_adv = (x_orig + delta).clamp(0, 1)
+
+            # --- track best (use_best) ---
+            if use_best:
+                improved = losses > best_loss
+                best_loss[improved] = losses[improved]
+                best_x[improved]    = x_adv[improved]
+
+    return best_x if use_best else x_adv.detach()
+
+
+# ---------------------------------------------------------------------------
+# Training / evaluation utilities
+# ---------------------------------------------------------------------------
+
+class AverageMeter:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.sum = self.count = 0.0
+
+    def update(self, val, n=1):
+        self.sum   += val * n
+        self.count += n
+
+    @property
+    def avg(self):
+        return self.sum / max(self.count, 1)
+
+
+def accuracy(logits, targets):
+    return (logits.argmax(1) == targets).float().mean().item() * 100.0
+
+
+def train_epoch(model, loader, optimizer, args, device):
+    model.train()
+    loss_m  = AverageMeter()
+    acc_m   = AverageMeter()
+    criterion = nn.CrossEntropyLoss()
+
+    for x, y in loader:
+        x, y = x.to(device), y.to(device)
+
+        if args.adv_train:
+            # Generate adversarial examples (model is temporarily set to eval)
+            with torch.no_grad():
+                pass  # just a placeholder — pgd_attack handles eval/train toggle
+            x_adv = pgd_attack(
+                model, x, y,
+                constraint=args.constraint,
+                eps=args.eps,
+                step_size=args.attack_lr,
+                n_steps=args.attack_steps,
+                random_start=bool(args.random_start),
+                use_best=True,
+            )
+            model.train()
+            inp = x_adv
+        else:
+            inp = x
+
+        optimizer.zero_grad()
+        logits = model(inp)
+        loss   = criterion(logits, y)
+        loss.backward()
+        optimizer.step()
+
+        loss_m.update(loss.item(), x.shape[0])
+        acc_m.update(accuracy(logits.detach(), y), x.shape[0])
+
+    return loss_m.avg, acc_m.avg
+
+
+@torch.no_grad()
+def eval_clean(model, loader, device):
+    model.eval()
+    acc_m = AverageMeter()
+    loss_m = AverageMeter()
+    criterion = nn.CrossEntropyLoss()
+    for x, y in loader:
+        x, y = x.to(device), y.to(device)
+        logits = model(x)
+        loss_m.update(criterion(logits, y).item(), x.shape[0])
+        acc_m.update(accuracy(logits, y), x.shape[0])
+    return loss_m.avg, acc_m.avg
+
+
+def eval_adv(model, loader, args, device):
+    """Evaluate adversarial accuracy with a single-restart PGD."""
+    model.eval()
+    acc_m  = AverageMeter()
+    loss_m = AverageMeter()
+    criterion = nn.CrossEntropyLoss()
+
+    for x, y in loader:
+        x, y = x.to(device), y.to(device)
+        x_adv = pgd_attack(
+            model, x, y,
+            constraint=args.constraint,
+            eps=args.eps,
+            step_size=args.attack_lr,
+            n_steps=args.attack_steps,
+            random_start=True,
+            use_best=True,
+        )
+        with torch.no_grad():
+            logits = model(x_adv)
+            loss_m.update(criterion(logits, y).item(), x.shape[0])
+            acc_m.update(accuracy(logits, y), x.shape[0])
+
+    return loss_m.avg, acc_m.avg
+
+
+def save_checkpoint(state, path):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    torch.save(state, path)
+
+
+# ---------------------------------------------------------------------------
+# Args
+# ---------------------------------------------------------------------------
+
+def get_args():
+    p = argparse.ArgumentParser(description="Standalone adversarial training on CIFAR-10")
+
+    # paths
+    p.add_argument("--data",     type=str, default=DEFAULT_DATA)
+    p.add_argument("--out-dir",  type=str, default=DEFAULT_OUT)
+    p.add_argument("--exp-name", type=str, default=None)
+
+    # training
+    p.add_argument("--epochs",        type=int,   default=150)
+    p.add_argument("--batch-size",    type=int,   default=128)
+    p.add_argument("--lr",            type=float, default=0.1)
+    p.add_argument("--weight-decay",  type=float, default=5e-4)
+    p.add_argument("--momentum",      type=float, default=0.9)
+    p.add_argument("--step-lr",       type=int,   default=50)
+    p.add_argument("--step-lr-gamma", type=float, default=0.1)
+    p.add_argument("--workers",       type=int,   default=8)
+    p.add_argument("--save-ckpt-iters", type=int, default=-1,
+                   help="Save checkpoint every N epochs (-1 = only best + last)")
+
+    # adversarial
+    p.add_argument("--adv-train",    type=int,   default=1, choices=[0, 1])
+    p.add_argument("--constraint",   type=str,   default="2", choices=["2", "inf"])
+    p.add_argument("--eps",          type=float, default=0.5)
+    p.add_argument("--attack-lr",    type=float, default=None)
+    p.add_argument("--attack-steps", type=int,   default=7)
+    p.add_argument("--random-start", type=int,   default=1, choices=[0, 1])
+
+    # misc
+    p.add_argument("--resume",     type=str, default=None)
+    p.add_argument("--smoke-test", action="store_true")
+
+    return p.parse_args()
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def main():
+    args = get_args()
+
+    if args.smoke_test:
+        args.epochs     = 5
+        args.batch_size = 64
+        print("[smoke-test] 5 epochs, batch_size=64")
+
+    # Auto step size
+    if args.attack_lr is None:
+        args.attack_lr = round(2.5 * args.eps / args.attack_steps, 6)
+
+    # Experiment name & output dir
+    if args.exp_name is None:
+        constraint_str = "linf" if args.constraint == "inf" else "l2"
+        mode = "adv" if args.adv_train else "std"
+        args.exp_name = f"cifar10_resnet18_{mode}_{constraint_str}_eps{args.eps}_standalone"
+        if args.smoke_test:
+            args.exp_name += "_smoketest"
+
+    out_dir = os.path.join(args.out_dir, args.exp_name)
+    os.makedirs(out_dir, exist_ok=True)
+    log_path = os.path.join(out_dir, "log.csv")
+
+    print(f"Experiment : {args.exp_name}")
+    print(f"Output dir : {out_dir}")
+    print(f"Constraint : {args.constraint}  eps={args.eps}  "
+          f"attack_lr={args.attack_lr}  steps={args.attack_steps}")
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f"Device     : {device}")
+
+    # --- Data ---
+    tf_train = transforms.Compose([
+        transforms.RandomCrop(32, padding=4),
+        transforms.RandomHorizontalFlip(),
+        transforms.ToTensor(),
+    ])
+    tf_val = transforms.ToTensor()
+
+    train_set = datasets.CIFAR10(args.data, train=True,  transform=tf_train, download=False)
+    val_set   = datasets.CIFAR10(args.data, train=False, transform=tf_val,   download=False)
+    train_loader = torch.utils.data.DataLoader(
+        train_set, batch_size=args.batch_size, shuffle=True,
+        num_workers=args.workers, pin_memory=True)
+    val_loader = torch.utils.data.DataLoader(
+        val_set, batch_size=args.batch_size, shuffle=False,
+        num_workers=args.workers, pin_memory=True)
+
+    # --- Model ---
+    model = NormalizedModel(ResNet18(), CIFAR_MEAN, CIFAR_STD).to(device)
+
+    # --- Optimizer / scheduler ---
+    optimizer = SGD(model.parameters(), lr=args.lr,
+                    momentum=args.momentum, weight_decay=args.weight_decay)
+    scheduler = StepLR(optimizer, step_size=args.step_lr, gamma=args.step_lr_gamma)
+
+    start_epoch = 0
+    best_adv_acc = 0.0
+
+    # --- Resume ---
+    if args.resume and os.path.isfile(args.resume):
+        ckpt = torch.load(args.resume, map_location=device)
+        model.load_state_dict(ckpt['model'])
+        optimizer.load_state_dict(ckpt['optimizer'])
+        scheduler.load_state_dict(ckpt['scheduler'])
+        start_epoch = ckpt['epoch']
+        best_adv_acc = ckpt.get('best_adv_acc', 0.0)
+        print(f"Resumed from epoch {start_epoch}")
+
+    # --- CSV log header ---
+    if start_epoch == 0:
+        with open(log_path, 'w', newline='') as f:
+            csv.writer(f).writerow(
+                ['epoch', 'train_loss', 'train_prec1',
+                 'nat_loss', 'nat_prec1', 'adv_loss', 'adv_prec1', 'time'])
+
+    t0 = time.time()
+
+    for epoch in range(start_epoch + 1, args.epochs + 1):
+        ep_t0 = time.time()
+
+        # Train
+        train_loss, train_acc = train_epoch(model, train_loader, optimizer, args, device)
+
+        # Eval clean
+        nat_loss, nat_acc = eval_clean(model, val_loader, device)
+
+        # Eval adv (only if adv_train, skip for standard training)
+        if args.adv_train:
+            adv_loss, adv_acc = eval_adv(model, val_loader, args, device)
+        else:
+            adv_loss, adv_acc = nat_loss, nat_acc
+
+        scheduler.step()
+
+        ep_time = time.time() - ep_t0
+        elapsed = time.time() - t0
+
+        print(f"Ep {epoch:3d}/{args.epochs}  "
+              f"train={train_acc:.1f}%  nat={nat_acc:.1f}%  adv={adv_acc:.1f}%  "
+              f"lr={scheduler.get_last_lr()[0]:.5f}  {ep_time:.1f}s")
+
+        # Log CSV
+        with open(log_path, 'a', newline='') as f:
+            csv.writer(f).writerow([
+                epoch, f"{train_loss:.6f}", f"{train_acc:.4f}",
+                f"{nat_loss:.6f}", f"{nat_acc:.4f}",
+                f"{adv_loss:.6f}", f"{adv_acc:.4f}",
+                f"{elapsed:.2f}"])
+
+        # Checkpoint state
+        state = {
+            'epoch':        epoch,
+            'model':        model.state_dict(),
+            'optimizer':    optimizer.state_dict(),
+            'scheduler':    scheduler.state_dict(),
+            'best_adv_acc': best_adv_acc,
+            'args':         vars(args),
+        }
+
+        # Always save latest
+        save_checkpoint(state, os.path.join(out_dir, 'checkpoint.pt.latest'))
+
+        # Save best adv
+        if adv_acc >= best_adv_acc:
+            best_adv_acc = adv_acc
+            save_checkpoint(state, os.path.join(out_dir, 'checkpoint.pt.best'))
+            print(f"  → New best adv acc: {best_adv_acc:.2f}%")
+
+        # Periodic checkpoints
+        if args.save_ckpt_iters > 0 and epoch % args.save_ckpt_iters == 0:
+            save_checkpoint(state, os.path.join(out_dir, f'{epoch}_checkpoint.pt'))
+
+    print(f"\nDone. Best adv acc: {best_adv_acc:.2f}%  "
+          f"Total time: {(time.time()-t0)/60:.1f} min")
+    print(f"Log: {log_path}")
+
+
+if __name__ == '__main__':
+    main()
