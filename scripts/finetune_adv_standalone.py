@@ -167,7 +167,7 @@ def apply_freeze(model, mode):
         for p in inner.linear.parameters():
             p.requires_grad_(True)
 
-    elif mode in ('early', 'late', 'backbone'):
+    elif mode in ('early', 'late', 'backbone', 'conv1only', 'layer1only'):
         frozen_names = FREEZE_MAP[mode]
         # Freeze specified submodules
         for name, submod in inner.named_children():
@@ -188,7 +188,7 @@ def frozen_eval_mode(model, mode):
     During training, frozen BN layers should stay in eval mode so their
     running stats don't update.  Call this after model.train().
     """
-    if mode in ('early', 'late', 'backbone'):
+    if mode in ('early', 'late', 'backbone', 'conv1only', 'layer1only'):
         frozen_names = FREEZE_MAP[mode]
         for name, submod in model.model.named_children():
             if name in frozen_names:
