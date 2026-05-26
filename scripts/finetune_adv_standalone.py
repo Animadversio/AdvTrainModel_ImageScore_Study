@@ -128,12 +128,14 @@ class NormalizedModel(nn.Module):
 # Maps freeze mode → submodule names inside NormalizedModel.model (the ResNet18)
 FREEZE_MAP = {
     # freeze these paths; train everything else
-    'none':     [],
-    'early':    ['conv1', 'bn1', 'layer1', 'layer2'],
-    'late':     ['layer3', 'layer4', 'linear'],
-    'bn':       None,   # special: invert — train ONLY bn params
-    'head':     None,   # special: train ONLY linear
-    'backbone': ['linear'],
+    'none':       [],
+    'early':      ['conv1', 'bn1', 'layer1', 'layer2'],
+    'late':       ['layer3', 'layer4', 'linear'],
+    'bn':         None,   # special: invert — train ONLY bn params
+    'head':       None,   # special: train ONLY linear
+    'backbone':   ['linear'],
+    'conv1only':  ['layer1', 'layer2', 'layer3', 'layer4', 'linear'],  # train only conv1+bn1
+    'layer1only': ['conv1', 'bn1', 'layer2', 'layer3', 'layer4', 'linear'],  # train only layer1
 }
 
 
@@ -373,12 +375,14 @@ def get_args():
     p.add_argument("--freeze-layers", type=str, default="none",
                    choices=list(FREEZE_MAP.keys()),
                    help=(
-                       "none     — all layers trainable (full finetune)\n"
-                       "early    — freeze conv1+bn1+layer1+layer2, train layer3+layer4+linear\n"
-                       "late     — freeze layer3+layer4+linear, train conv1+bn1+layer1+layer2\n"
-                       "backbone — freeze linear, train all conv/bn layers\n"
-                       "bn       — train only BatchNorm affine params\n"
-                       "head     — train only final linear classifier\n"
+                       "none      — all layers trainable (full finetune)\n"
+                       "early     — freeze conv1+bn1+layer1+layer2, train layer3+layer4+linear\n"
+                       "late      — freeze layer3+layer4+linear, train conv1+bn1+layer1+layer2\n"
+                       "backbone  — freeze linear, train all conv/bn layers\n"
+                       "bn        — train only BatchNorm affine params\n"
+                       "head      — train only final linear classifier\n"
+                       "conv1only — train only conv1+bn1 (first stem conv)\n"
+                       "layer1only— train only layer1 block\n"
                    ))
 
     # adversarial

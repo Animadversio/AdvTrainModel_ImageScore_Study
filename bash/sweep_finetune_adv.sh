@@ -10,29 +10,22 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
-#SBATCH --array=0-6
+#SBATCH --array=0-8
 
 # ── Experiment matrix ───────────────────────────────────────────────────────
-# 7 conditions at eps=0.5 k=7 (same as our reference adv-trained model)
+# 9 conditions at eps=0.5 k=7
 #
-#  0: scratch         (train from random init, same as adv training — comparison baseline)
+#  0: scratch         (train from random init — comparison baseline)
 #  1: full            (fine-tune all layers from clean pretrained)
-#  2: early freeze    (freeze conv1+bn1+layer1+layer2, train late layers)
+#  2: early freeze    (freeze conv1+bn1+layer1+layer2, train layer3+layer4+linear)
 #  3: late freeze     (freeze layer3+layer4+linear,   train early layers)
 #  4: backbone        (freeze linear, train all conv+bn)
 #  5: bn only         (train only BatchNorm affine params)
 #  6: head only       (train only final linear)
+#  7: conv1only       (train only first stem conv+bn1)
+#  8: layer1only      (train only layer1 residual block)
 
-FREEZE_MODES=(none none early late backbone bn head)
-FINETUNE_OPTS=(
-    ""
-    "--finetune-from ${STORE_DIR}/DL_Projects/adv_train_image_score_study/cifar10_resnet18_std_l2_eps0.5_standalone/checkpoint.pt.best"
-    "--finetune-from ${STORE_DIR}/DL_Projects/adv_train_image_score_study/cifar10_resnet18_std_l2_eps0.5_standalone/checkpoint.pt.best"
-    "--finetune-from ${STORE_DIR}/DL_Projects/adv_train_image_score_study/cifar10_resnet18_std_l2_eps0.5_standalone/checkpoint.pt.best"
-    "--finetune-from ${STORE_DIR}/DL_Projects/adv_train_image_score_study/cifar10_resnet18_std_l2_eps0.5_standalone/checkpoint.pt.best"
-    "--finetune-from ${STORE_DIR}/DL_Projects/adv_train_image_score_study/cifar10_resnet18_std_l2_eps0.5_standalone/checkpoint.pt.best"
-    "--finetune-from ${STORE_DIR}/DL_Projects/adv_train_image_score_study/cifar10_resnet18_std_l2_eps0.5_standalone/checkpoint.pt.best"
-)
+FREEZE_MODES=(none none early late backbone bn head conv1only layer1only)
 EXP_NAMES=(
     "cifar10_finetune_scratch_adv_l2_eps0p5_steps7"
     "cifar10_finetune_full_adv_l2_eps0p5_steps7"
@@ -41,6 +34,8 @@ EXP_NAMES=(
     "cifar10_finetune_backbone_adv_l2_eps0p5_steps7"
     "cifar10_finetune_bn_adv_l2_eps0p5_steps7"
     "cifar10_finetune_head_adv_l2_eps0p5_steps7"
+    "cifar10_finetune_conv1only_adv_l2_eps0p5_steps7"
+    "cifar10_finetune_layer1only_adv_l2_eps0p5_steps7"
 )
 
 TASK=${SLURM_ARRAY_TASK_ID}
@@ -51,8 +46,8 @@ EXPNAME=${EXP_NAMES[$TASK]}
 echo "Task $TASK: freeze=$FREEZE  exp=$EXPNAME"
 
 # ── Environment ─────────────────────────────────────────────────────────────
-source /n/home12/binxuwang/.bashrc
-conda activate torch2
+source /n/sw/Miniforge3-26.1.0-0/etc/profile.d/conda.sh
+conda activate /n/home12/binxuwang/.conda/envs/torch2
 
 export STORE_DIR="/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang"
 TMP_OUT="/tmp/finetune_${SLURM_JOB_ID}_${TASK}"
