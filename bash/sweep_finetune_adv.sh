@@ -3,7 +3,7 @@
 #SBATCH --output=/n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_%a_finetune_adv.err
 #SBATCH --error=/n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_%a_finetune_adv.err
 #SBATCH --partition=kempner
-#SBATCH --account=kempner_fellows
+#SBATCH --account=kempner_binxuwang_lab
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --gres=gpu:1
