@@ -131,13 +131,14 @@ FREEZE_MAP = {
     'none':       [],
     'early':      ['conv1', 'bn1', 'layer1', 'layer2'],
     'late':       ['layer3', 'layer4', 'linear'],
-    'early3':     ['conv1', 'bn1', 'layer1', 'layer2', 'layer3'],  # freeze only layer4+linear
+    'early3':     ['layer4', 'linear'],  # freeze only layer4+linear; train conv1+bn1+layer1+layer2+layer3
     'bn':         None,   # special: invert — train ONLY bn params
     'late_bn':    None,   # special: train conv1+layer1+layer2 + all BN affine params
     'head':       None,   # special: train ONLY linear
     'backbone':   ['linear'],
     'conv1only':  ['layer1', 'layer2', 'layer3', 'layer4', 'linear'],  # train only conv1+bn1
-    'layer1only': ['conv1', 'bn1', 'layer2', 'layer3', 'layer4', 'linear'],  # train only layer1
+    'layer1only': ['conv1', 'bn1', 'layer2', 'layer3', 'layer4', 'linear'],  # train only layer1 block (not conv1/bn1)
+    'early1':     ['layer2', 'layer3', 'layer4', 'linear'],  # freeze from layer2 onwards; train conv1+bn1+layer1
 }
 
 
@@ -185,7 +186,7 @@ def apply_freeze(model, mode):
                 if m.weight is not None: m.weight.requires_grad_(True)
                 if m.bias   is not None: m.bias.requires_grad_(True)
 
-    elif mode in ('early', 'late', 'early3', 'backbone', 'conv1only', 'layer1only'):
+    elif mode in ('early', 'late', 'early3', 'early1', 'backbone', 'conv1only', 'layer1only'):
         frozen_names = FREEZE_MAP[mode]
         # Freeze specified submodules
         for name, submod in inner.named_children():
@@ -206,7 +207,7 @@ def frozen_eval_mode(model, mode):
     During training, frozen BN layers should stay in eval mode so their
     running stats don't update.  Call this after model.train().
     """
-    if mode in ('early', 'late', 'early3', 'backbone', 'conv1only', 'layer1only'):
+    if mode in ('early', 'late', 'early3', 'early1', 'backbone', 'conv1only', 'layer1only'):
         frozen_names = FREEZE_MAP[mode]
         for name, submod in model.model.named_children():
             if name in frozen_names:

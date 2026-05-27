@@ -10,15 +10,16 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
-#SBATCH --array=9-10
+#SBATCH --array=11
 
 # ── Experiment matrix ───────────────────────────────────────────────────────
-# New tasks only (9-10); set --array=0-10 to rerun all
+# New tasks only; set --array=0-11 to rerun all
 #
 #  9: early3   (train conv1+layer1+layer2+layer3, freeze only layer4+linear)
 # 10: late_bn  (train conv1+layer1+layer2 + all BN affine params in frozen layers)
+# 11: early1   (train conv1+bn1+layer1, freeze layer2+layer3+layer4+linear)
 
-FREEZE_MODES=(none none early late backbone bn head conv1only layer1only early3 late_bn)
+FREEZE_MODES=(none none early late backbone bn head conv1only layer1only early3 late_bn early1)
 EXP_NAMES=(
     "cifar10_finetune_scratch_adv_l2_eps0p5_steps7"
     "cifar10_finetune_full_adv_l2_eps0p5_steps7"
@@ -31,6 +32,7 @@ EXP_NAMES=(
     "cifar10_finetune_layer1only_adv_l2_eps0p5_steps7"
     "cifar10_finetune_early3_adv_l2_eps0p5_steps7"
     "cifar10_finetune_late_bn_adv_l2_eps0p5_steps7"
+    "cifar10_finetune_early1_adv_l2_eps0p5_steps7"
 )
 
 TASK=${SLURM_ARRAY_TASK_ID}
