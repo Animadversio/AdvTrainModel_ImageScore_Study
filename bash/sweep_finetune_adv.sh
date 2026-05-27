@@ -2,7 +2,7 @@
 #SBATCH --job-name=finetune_adv
 #SBATCH --output=/n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_%a_finetune_adv.err
 #SBATCH --error=/n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_%a_finetune_adv.err
-#SBATCH --partition=kempner
+#SBATCH --partition=kempner_h100
 #SBATCH --account=kempner_binxuwang_lab
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
@@ -10,22 +10,15 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
-#SBATCH --array=0-8
+#SBATCH --array=9-10
 
 # ── Experiment matrix ───────────────────────────────────────────────────────
-# 9 conditions at eps=0.5 k=7
+# New tasks only (9-10); set --array=0-10 to rerun all
 #
-#  0: scratch         (train from random init — comparison baseline)
-#  1: full            (fine-tune all layers from clean pretrained)
-#  2: early freeze    (freeze conv1+bn1+layer1+layer2, train layer3+layer4+linear)
-#  3: late freeze     (freeze layer3+layer4+linear,   train early layers)
-#  4: backbone        (freeze linear, train all conv+bn)
-#  5: bn only         (train only BatchNorm affine params)
-#  6: head only       (train only final linear)
-#  7: conv1only       (train only first stem conv+bn1)
-#  8: layer1only      (train only layer1 residual block)
+#  9: early3   (train conv1+layer1+layer2+layer3, freeze only layer4+linear)
+# 10: late_bn  (train conv1+layer1+layer2 + all BN affine params in frozen layers)
 
-FREEZE_MODES=(none none early late backbone bn head conv1only layer1only)
+FREEZE_MODES=(none none early late backbone bn head conv1only layer1only early3 late_bn)
 EXP_NAMES=(
     "cifar10_finetune_scratch_adv_l2_eps0p5_steps7"
     "cifar10_finetune_full_adv_l2_eps0p5_steps7"
@@ -36,6 +29,8 @@ EXP_NAMES=(
     "cifar10_finetune_head_adv_l2_eps0p5_steps7"
     "cifar10_finetune_conv1only_adv_l2_eps0p5_steps7"
     "cifar10_finetune_layer1only_adv_l2_eps0p5_steps7"
+    "cifar10_finetune_early3_adv_l2_eps0p5_steps7"
+    "cifar10_finetune_late_bn_adv_l2_eps0p5_steps7"
 )
 
 TASK=${SLURM_ARRAY_TASK_ID}

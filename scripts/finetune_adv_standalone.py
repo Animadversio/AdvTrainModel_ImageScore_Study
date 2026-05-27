@@ -131,7 +131,9 @@ FREEZE_MAP = {
     'none':       [],
     'early':      ['conv1', 'bn1', 'layer1', 'layer2'],
     'late':       ['layer3', 'layer4', 'linear'],
+    'early3':     ['conv1', 'bn1', 'layer1', 'layer2', 'layer3'],  # freeze only layer4+linear
     'bn':         None,   # special: invert — train ONLY bn params
+    'late_bn':    None,   # special: train conv1+layer1+layer2 + all BN affine params
     'head':       None,   # special: train ONLY linear
     'backbone':   ['linear'],
     'conv1only':  ['layer1', 'layer2', 'layer3', 'layer4', 'linear'],  # train only conv1+bn1
@@ -167,7 +169,23 @@ def apply_freeze(model, mode):
         for p in inner.linear.parameters():
             p.requires_grad_(True)
 
-    elif mode in ('early', 'late', 'backbone', 'conv1only', 'layer1only'):
+    elif mode == 'late_bn':
+        # Train conv1+bn1+layer1+layer2 (same as 'late') PLUS all BN affine params
+        # Start by freezing everything, then selectively unfreeze
+        for p in model.parameters():
+            p.requires_grad_(False)
+        # Unfreeze early layers (conv1, bn1, layer1, layer2)
+        for name, submod in inner.named_children():
+            if name in ('conv1', 'bn1', 'layer1', 'layer2'):
+                for p in submod.parameters():
+                    p.requires_grad_(True)
+        # Also unfreeze all BN affine params (including those in frozen layer3/layer4)
+        for m in model.modules():
+            if isinstance(m, nn.BatchNorm2d):
+                if m.weight is not None: m.weight.requires_grad_(True)
+                if m.bias   is not None: m.bias.requires_grad_(True)
+
+    elif mode in ('early', 'late', 'early3', 'backbone', 'conv1only', 'layer1only'):
         frozen_names = FREEZE_MAP[mode]
         # Freeze specified submodules
         for name, submod in inner.named_children():
@@ -188,11 +206,20 @@ def frozen_eval_mode(model, mode):
     During training, frozen BN layers should stay in eval mode so their
     running stats don't update.  Call this after model.train().
     """
-    if mode in ('early', 'late', 'backbone', 'conv1only', 'layer1only'):
+    if mode in ('early', 'late', 'early3', 'backbone', 'conv1only', 'layer1only'):
         frozen_names = FREEZE_MAP[mode]
         for name, submod in model.model.named_children():
             if name in frozen_names:
                 submod.eval()
+    elif mode == 'late_bn':
+        # Frozen submodules: layer3, layer4, linear — but their BN stays in train mode
+        for name, submod in model.model.named_children():
+            if name in ('layer3', 'layer4', 'linear'):
+                submod.eval()
+                # Re-enable train mode on BN layers within frozen blocks
+                for m in submod.modules():
+                    if isinstance(m, nn.BatchNorm2d):
+                        m.train()
     # 'bn' mode: BN is explicitly kept in train mode by apply_freeze
     # 'head': everything else is frozen and can stay in eval
 
