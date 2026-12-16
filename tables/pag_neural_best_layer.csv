@@ -1,0 +1,8 @@
+model,PCA-750 best block,PCA-750 D2,CLS token best block,CLS token D2,patch avg best block,patch avg D2
+pretrained,B11,0.4532,B9,0.4337,B9,0.4113
+ε=1.5,B9,0.4609,B9,0.4375,B9,0.4233
+ε=3,B11,0.4595,B10,0.4371,B11,0.4264
+ε=6,B10,0.4491,B8,0.4434,B11,0.4271
+ε=9,B10,0.442,B10,0.4364,B11,0.4177
+feat-at,B10,0.4627,B10,0.4436,B11,0.4184
+ce-at,B10,0.46,B10,0.4446,B11,0.4212
