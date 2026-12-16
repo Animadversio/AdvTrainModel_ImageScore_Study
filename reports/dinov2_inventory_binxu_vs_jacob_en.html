@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robust DINOv2 model and test inventory</title>
+<meta name="claude:search" content="An inventory of two adversarially fine-tuned DINOv2 ViT-B/14 efforts: an L2 perceptually-aligned-gradient fine-tune and an L-infinity token distillation. Tables list the checkpoints each side has, the training recipes, the tests each side ran, and the gaps in coverage. A research model inventory and evaluation coverage matrix.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* layout: single reading column, max 1080px; two-colour identity (ours / jacob) carried through chips, table stripes and the radius axis */
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --ink:#1b2230; --muted:#5d6779; --line:#dfe3ea;
+  --ours:#1f5fa8; --ours-soft:#e4eefa; --jacob:#b23a57; --jacob-soft:#fae7ec;
+  --yes:#1f7a4d; --part:#a2670a; --no:#8a93a3;
+  --font-body:"IBM Plex Sans","PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#12161d; --surface:#1a202a; --ink:#e6eaf1; --muted:#9aa5b8; --line:#2c3443;
+    --ours:#7fb2ee; --ours-soft:#1b2c44; --jacob:#f08fa6; --jacob-soft:#40202b;
+    --yes:#5fcf97; --part:#e2b057; --no:#6f7a8c; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#12161d; --surface:#1a202a; --ink:#e6eaf1; --muted:#9aa5b8; --line:#2c3443;
+  --ours:#7fb2ee; --ours-soft:#1b2c44; --jacob:#f08fa6; --jacob-soft:#40202b;
+  --yes:#5fcf97; --part:#e2b057; --no:#6f7a8c; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.65}
+main{max-width:1080px;margin:0 auto;padding:36px 20px 72px;display:flex;flex-direction:column;gap:40px}
+h1{font-size:28px;line-height:1.25;margin:0 0 10px;font-weight:600;text-wrap:balance}
+h2{font-size:19px;margin:0 0 6px;font-weight:600;text-wrap:balance}
+h3{font-size:15px;margin:0 0 8px;font-weight:600}
+p{margin:0 0 10px;max-width:68ch}
+.lede{color:var(--muted);max-width:70ch}
+.note{color:var(--muted);font-size:13.5px}
+section{display:flex;flex-direction:column;gap:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px 20px;border-top:3px solid var(--line)}
+.card.ours{border-top-color:var(--ours)} .card.jacob{border-top-color:var(--jacob)}
+.card ul{margin:0;padding-left:18px} .card li{margin:3px 0}
+.who{font-size:12px;font-weight:600;letter-spacing:.04em;margin-bottom:4px}
+.ours .who,.t-ours{color:var(--ours)} .jacob .who,.t-jacob{color:var(--jacob)}
+.big{font-family:var(--font-mono);font-size:26px;font-weight:500;line-height:1.2}
+.wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{font-weight:600;font-size:12.5px;color:var(--muted);background:var(--bg);white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+td.n,th.n{text-align:right;font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.k{font-family:var(--font-mono);font-size:12.5px;white-space:nowrap}
+tr.grp td{background:var(--bg);font-weight:600;font-size:12.5px;color:var(--muted)}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.chip.yes{color:var(--yes);border:1px solid var(--yes)}
+.chip.part{color:var(--part);border:1px solid var(--part)}
+.chip.no{color:var(--no);border:1px dashed var(--no)}
+.cell-o{border-left:3px solid var(--ours)} .cell-j{border-left:3px solid var(--jacob)}
+.axis{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px 8px}
+.axis svg{display:block;width:100%;height:auto;min-width:620px}
+.axis .scroll{overflow-x:auto}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+code{font-family:var(--font-mono);font-size:12.5px;background:var(--bg);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Robust DINOv2: which models each of us has, and which tests each of us ran</h1>
+  <p class="lede">Both efforts adversarially fine-tune DINOv2 ViT-B/14 with four registers against a frozen copy of the original model. They differ in the threat model, in which tokens are matched, in training length, and in how the result was evaluated. This page is an inventory only. A head-to-head evaluation under one protocol has since been run and is reported separately; only its radius conversion is quoted here.</p>
+  <p class="note">Sources: Binxu's checkpoint registry, checkpoint metadata and reports in <code>adv_train_image_score_study</code>; Jacob's GitHub README, <code>results/imagenet-accuracy.csv</code> and the Hugging Face weights. Compiled 2026-12-16.</p>
+</header>
+
+<section>
+  <h2>At a glance</h2>
+  <div class="two">
+    <div class="card ours">
+      <div class="who">BINXU · adv_train_image_score_study</div>
+      <div class="big">15 DINOv2 runs</div>
+      <ul>
+        <li>L2 PGD-5, three training objectives, eight radii</li>
+        <li>A checkpoint every 5k updates in every run</li>
+        <li>Lighter ImageNet evaluation: 1,000 validation images, one head, one attack</li>
+        <li>Gradient-focused analysis: input-gradient visualization, gradient statistics, class synthesis</li>
+        <li>Neural data in silico only (encoding prediction, accentuation convergence)</li>
+        <li>A separate CIFAR-10 ResNet18 track of about 40 models, with no counterpart on Jacob's side</li>
+      </ul>
+    </div>
+    <div class="card jacob">
+      <div class="who">JACOB · dinov2-robust</div>
+      <div class="big">27 checkpoints</div>
+      <ul>
+        <li>L∞ PGD-7, one training objective, four radii</li>
+        <li>A checkpoint series for each of four runs; the 8/255 run continues to 40k updates</li>
+        <li>Heavier ImageNet evaluation: 50,000 validation images, four readouts, 95% intervals</li>
+        <li>Attack evaluation covers one fine-tuned model</li>
+        <li>Closed-loop experiments in vivo</li>
+        <li>No objective ablation and no layer-wise learning-rate decay</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Training radii on one axis</h2>
+  <p>The corner of an L∞ cube of radius r/255 has L2 norm 1.52·r on a 224×224×3 input, so Jacob's radii 1, 2, 4 and 8 fall near L2 radii 1.5, 3, 6 and 12. The correspondence is nominal: the L2 ball strictly contains the matching L∞ cube and is the stronger threat model.</p>
+  <p><strong>Measured since:</strong> in the evaluation under one protocol, matching models by clean accuracy, class-token cosine and gradient norm, Jacob's r/255 behaves like an L2 ε of about 0.5–0.7·r: 1/255 matches ε=0.5, 2/255 matches ε=1, 4/255 falls between 1.5 and 3, and 8/255 is close to 6. The nominal positions in the plot below overstate his radii by a factor of two to three.</p>
+  <div class="axis">
+    <div class="scroll"><svg id="axis" viewBox="0 0 900 150" role="img" aria-label="Training radii of both efforts on a logarithmic L2 axis"></svg></div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--ours)"></span>Binxu, feat-only ladder (20k updates)</span>
+      <span><span class="dot" style="background:var(--jacob)"></span>Jacob, radii (5k updates)</span>
+      <span>Hollow marker: the model collapsed (ε=18, clean accuracy 5.9%)</span>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Binxu's models: DINOv2</h2>
+  <p class="note">nat, adv and cls_cos come from the training script's own evaluation: 1,000 validation images and Meta's frozen four-layer head. adv is L2 PGD-20 at each run's own training ε, so adv is not comparable across rows with different ε. cls_cos is the cosine between the final class token and the original model's.</p>
+  <div class="wrap"><table>
+    <thead><tr><th>run</th><th>objective</th><th class="n">L2 ε</th><th class="n">updates</th><th class="n">nat</th><th class="n">adv @ε</th><th class="n">cls_cos</th><th>note</th></tr></thead>
+    <tbody>
+      <tr class="grp"><td colspan="8">Objective comparison (same ε, full 50k-update anneal)</td></tr>
+      <tr><td class="k">feat-only_eps1p5_50k</td><td>CLS MSE</td><td class="n">1.5</td><td class="n">50k</td><td class="n">83.0</td><td class="n">58.3</td><td class="n">0.936</td><td>direct analog of CLIPAG</td></tr>
+      <tr><td class="k">feat-at_eps1p5_50k</td><td>CE + CLS MSE</td><td class="n">1.5</td><td class="n">50k</td><td class="n">81.9</td><td class="n">65.0</td><td class="n">0.885</td><td></td></tr>
+      <tr><td class="k">ce-at_eps1p5_50k</td><td>CE</td><td class="n">1.5</td><td class="n">50k</td><td class="n">80.9</td><td class="n">65.6</td><td class="n">0.782</td><td>standard adversarial-training baseline</td></tr>
+      <tr class="grp"><td colspan="8">feat-only radius ladder (20k updates, one schedule)</td></tr>
+      <tr><td class="k">feat-only_eps0p25_20k</td><td>CLS MSE</td><td class="n">0.25</td><td class="n">20k</td><td class="n">84.8</td><td class="n">75.3</td><td class="n">0.986</td><td></td></tr>
+      <tr><td class="k">feat-only_eps0p5_20k</td><td>CLS MSE</td><td class="n">0.5</td><td class="n">20k</td><td class="n">84.6</td><td class="n">70.4</td><td class="n">0.973</td><td></td></tr>
+      <tr><td class="k">feat-only_eps1_20k</td><td>CLS MSE</td><td class="n">1</td><td class="n">20k</td><td class="n">84.1</td><td class="n">62.6</td><td class="n">0.950</td><td></td></tr>
+      <tr><td class="k">feat-only_eps1p5_20k</td><td>CLS MSE</td><td class="n">1.5</td><td class="n">20k</td><td class="n">82.8</td><td class="n">56.0</td><td class="n">0.930</td><td></td></tr>
+      <tr><td class="k">feat-only_eps3_20k</td><td>CLS MSE</td><td class="n">3</td><td class="n">20k</td><td class="n">78.5</td><td class="n">40.6</td><td class="n">0.873</td><td></td></tr>
+      <tr><td class="k">feat-only_eps6_20k</td><td>CLS MSE</td><td class="n">6</td><td class="n">20k</td><td class="n">63.6</td><td class="n">20.9</td><td class="n">0.758</td><td></td></tr>
+      <tr><td class="k">feat-only_eps9_20k</td><td>CLS MSE</td><td class="n">9</td><td class="n">20k</td><td class="n">43.9</td><td class="n">8.7</td><td class="n">0.614</td><td></td></tr>
+      <tr><td class="k">feat-only_eps18_20k</td><td>CLS MSE</td><td class="n">18</td><td class="n">20k</td><td class="n">5.9</td><td class="n">0.6</td><td class="n">—</td><td>collapsed; left out of the registry</td></tr>
+      <tr class="grp"><td colspan="8">Inverted layer-wise decay (shallow layers get the peak rate), 20k updates</td></tr>
+      <tr><td class="k">feat-only_eps3_invllrd</td><td>CLS MSE</td><td class="n">3</td><td class="n">20k</td><td class="n">—</td><td class="n">41.2</td><td class="n">—</td><td rowspan="3">adv is the best value during training; no clear difference from standard decay; left out of the registry</td></tr>
+      <tr><td class="k">feat-only_eps6_invllrd</td><td>CLS MSE</td><td class="n">6</td><td class="n">20k</td><td class="n">—</td><td class="n">19.8</td><td class="n">—</td></tr>
+      <tr><td class="k">feat-only_eps9_invllrd</td><td>CLS MSE</td><td class="n">9</td><td class="n">20k</td><td class="n">—</td><td class="n">8.4</td><td class="n">—</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Weights sit under the <code>student</code> key of each checkpoint and load with <code>strict=True</code> into <code>dinov2_vitb14_reg</code>. The original DINOv2 scores about 84.2% clean and 0% under attack in the same evaluation.</p>
+
+  <h3>Binxu's models: CIFAR-10 ResNet18 (no counterpart on Jacob's side)</h3>
+  <div class="wrap"><table>
+    <thead><tr><th>group</th><th class="n">models</th><th>contents</th></tr></thead>
+    <tbody>
+      <tr><td>Trained from scratch</td><td class="n">19</td><td>3 clean seeds and 16 adversarially trained: L2 ε ∈ {0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5} × attack steps {1, 7}</td></tr>
+      <tr><td>Attack-step sweep</td><td class="n">5</td><td>ε=0.5 with 1, 2, 3, 5 or 7 attack steps</td></tr>
+      <tr><td>Frozen-layer fine-tuning ablation</td><td class="n">12</td><td>Starting from a clean model, adversarially train only some layers (all, backbone, first three stages, early layers plus BatchNorm, BatchNorm only, head only, and others)</td></tr>
+      <tr><td>Cooperative-perturbation controls</td><td class="n">3</td><td>Training with the attack sign flipped, clean fine-tuning, and a standard adversarial-training reference</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Jacob's models</h2>
+  <p class="note">All use one objective: mean squared error to the teacher over all 261 tokens (class, four registers, 256 patches). Numbers are from <code>results/imagenet-accuracy.csv</code>, 50,000 validation images. A dash means the checkpoint has weights but no evaluation.</p>
+  <div class="wrap"><table>
+    <thead><tr><th>checkpoint</th><th class="n">L∞ r/255</th><th class="n">updates</th><th class="n">Meta head, 4 layers</th><th class="n">Meta head, 1 layer</th><th class="n">k-NN</th><th class="n">new probe</th><th class="n">attack 1 / 4 / 8</th></tr></thead>
+    <tbody>
+      <tr><td class="k">original</td><td class="n">0</td><td class="n">0</td><td class="n">84.6</td><td class="n">84.4</td><td class="n">79.7</td><td class="n">80.6</td><td class="n">2.7 / 0.0 / 0.0</td></tr>
+      <tr class="grp"><td colspan="8">Radius series</td></tr>
+      <tr><td class="k">at1_s5000</td><td class="n">1</td><td class="n">5,000</td><td class="n">83.9</td><td class="n">83.8</td><td class="n">79.4</td><td class="n">80.0</td><td class="n">—</td></tr>
+      <tr><td class="k">at2_s5000</td><td class="n">2</td><td class="n">5,000</td><td class="n">82.7</td><td class="n">82.8</td><td class="n">78.7</td><td class="n">78.8</td><td class="n">—</td></tr>
+      <tr><td class="k">at4_s5000</td><td class="n">4</td><td class="n">5,000</td><td class="n">79.0</td><td class="n">79.7</td><td class="n">76.4</td><td class="n">76.2</td><td class="n">—</td></tr>
+      <tr><td class="k">at{1,2,4}_s{100…2000}</td><td class="n">1, 2, 4</td><td class="n">100–2,000</td><td class="n" colspan="5" style="text-align:left;font-family:var(--font-body)">15 early checkpoints with weights only and no evaluation</td></tr>
+      <tr class="grp"><td colspan="8">8/255 checkpoint series (10k onward continues the 5k run with a fresh optimizer and warm-up)</td></tr>
+      <tr><td class="k">at8_s100</td><td class="n">8</td><td class="n">100</td><td class="n">0.2</td><td class="n">0.3</td><td class="n">17.8</td><td class="n">42.5</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s200</td><td class="n">8</td><td class="n">200</td><td class="n">0.5</td><td class="n">0.6</td><td class="n">23.3</td><td class="n">47.1</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s500</td><td class="n">8</td><td class="n">500</td><td class="n">16.4</td><td class="n">20.7</td><td class="n">47.3</td><td class="n">59.3</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s1000</td><td class="n">8</td><td class="n">1,000</td><td class="n">47.7</td><td class="n">52.8</td><td class="n">61.4</td><td class="n">66.0</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s2000</td><td class="n">8</td><td class="n">2,000</td><td class="n">58.5</td><td class="n">62.2</td><td class="n">64.5</td><td class="n">66.8</td><td class="n">—</td></tr>
+      <tr><td class="k"><strong>at8_s5000</strong></td><td class="n">8</td><td class="n">5,000</td><td class="n">65.4</td><td class="n">68.2</td><td class="n">68.1</td><td class="n">69.0</td><td class="n">60.0 / 37.0 / 14.1</td></tr>
+      <tr><td class="k">at8_s10000</td><td class="n">8</td><td class="n">10,000</td><td class="n">67.4</td><td class="n">70.1</td><td class="n">69.4</td><td class="n">69.7</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s20000</td><td class="n">8</td><td class="n">20,000</td><td class="n">69.3</td><td class="n">71.5</td><td class="n">70.4</td><td class="n">70.3</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s40000</td><td class="n">8</td><td class="n">40,000</td><td class="n">70.9</td><td class="n">72.7</td><td class="n">71.3</td><td class="n">71.0</td><td class="n">—</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note"><code>at8_s5000</code> is the backbone used in the closed-loop monkey experiments. The accentuation gallery uses <code>at8_s40000</code>. The weights are bare <code>state_dict</code> files.</p>
+</section>
+
+<section>
+  <h2>Training recipes</h2>
+  <div class="wrap"><table>
+    <thead><tr><th></th><th class="cell-o">Binxu</th><th class="cell-j">Jacob</th></tr></thead>
+    <tbody>
+      <tr><td>Attack</td><td class="cell-o">L2, PGD-5, random start</td><td class="cell-j">L∞, PGD-7, random start</td></tr>
+      <tr><td>Matched features</td><td class="cell-o">MSE on the final class token (feat-only); also CE, and CE + MSE</td><td class="cell-j">MSE on all 261 tokens after the final LayerNorm</td></tr>
+      <tr><td>Labels</td><td class="cell-o">Not used by feat-only; used by feat-at and ce-at through Meta's frozen head</td><td class="cell-j">Not used</td></tr>
+      <tr><td>Optimizer</td><td class="cell-o">AdamW, peak 2e-5, weight decay 1e-4</td><td class="cell-j">AdamW, 1e-5, weight decay 1e-4</td></tr>
+      <tr><td>Learning-rate schedule</td><td class="cell-o">2k-update warm-up, cosine decay to 1e-7</td><td class="cell-j">50-update warm-up, then constant</td></tr>
+      <tr><td>Per-layer learning rate</td><td class="cell-o">Layer-wise decay 0.75 (deeper blocks get higher rates)</td><td class="cell-j">None; the same rate everywhere</td></tr>
+      <tr><td>Batch size and precision</td><td class="cell-o">64, float32</td><td class="cell-j">128, bfloat16 autocast</td></tr>
+      <tr><td>Updates</td><td class="cell-o">20k or 50k</td><td class="cell-j">Mostly 5k; one run to 40k</td></tr>
+      <tr><td>Augmentation</td><td class="cell-o">RandomResizedCrop 224, default scale</td><td class="cell-j">RandomResizedCrop 224, scale 0.35–1, horizontal flip</td></tr>
+      <tr><td>Images seen</td><td class="cell-o">1.28 M (20k) to 3.2 M (50k)</td><td class="cell-j">0.64 M (5k) to 5.12 M (40k)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Tests each side ran</h2>
+  <div class="legend">
+    <span><span class="chip yes">done</span></span>
+    <span><span class="chip part">partial</span> covers few models, or is small in scale</span>
+    <span><span class="chip no">not done</span></span>
+  </div>
+  <div class="wrap"><table>
+    <thead><tr><th>Test</th><th class="cell-o">Binxu</th><th class="cell-j">Jacob</th></tr></thead>
+    <tbody>
+      <tr class="grp"><td colspan="3">ImageNet recognition</td></tr>
+      <tr><td>Clean, Meta four-layer head</td>
+        <td class="cell-o"><span class="chip part">partial</span> All 15 runs, on 1,000 validation images, measured every 500 updates during training</td>
+        <td class="cell-j"><span class="chip yes">done</span> 50,000 validation images, the original and 12 checkpoints, with 95% intervals and paired differences</td></tr>
+      <tr><td>Clean, Meta one-layer head</td>
+        <td class="cell-o"><span class="chip no">not done</span></td>
+        <td class="cell-j"><span class="chip yes">done</span> The same 13 models</td></tr>
+      <tr><td>Clean, independent of the old head (k-NN, retrained linear probe)</td>
+        <td class="cell-o"><span class="chip no">not done</span> So the clean accuracy mixes two causes: worse features, and a head that no longer fits</td>
+        <td class="cell-j"><span class="chip yes">done</span> k-NN (k=20, 200 training images per class) and a newly trained probe, the same 13 models</td></tr>
+      <tr><td>Accuracy under attack</td>
+        <td class="cell-o"><span class="chip part">partial</span> L2 PGD-20 at each run's own training ε only, 1,000 images, all runs</td>
+        <td class="cell-j"><span class="chip part">partial</span> L∞ PGD-10 at radii 1, 4 and 8, 5,000 images, for the original and <code>at8_s5000</code> only</td></tr>
+      <tr><td>Robustness across norms (L2-trained under L∞, and the reverse)</td>
+        <td class="cell-o"><span class="chip no">not done</span></td>
+        <td class="cell-j"><span class="chip no">not done</span></td></tr>
+
+      <tr class="grp"><td colspan="3">Features and training</td></tr>
+      <tr><td>Drift of features from the original model</td>
+        <td class="cell-o"><span class="chip yes">done</span> Class-token cosine (cls_cos), all runs, logged through training</td>
+        <td class="cell-j"><span class="chip part">partial</span> Clean token MSE in the training log only (every 50 updates, on training minibatches)</td></tr>
+      <tr><td>Training curves</td>
+        <td class="cell-o"><span class="chip yes">done</span> TensorBoard: nat, adv and cls_cos every 500 updates</td>
+        <td class="cell-j"><span class="chip yes">done</span> Attacked and clean token distance every 50 updates, logs for all four runs</td></tr>
+      <tr><td>Effect of training length</td>
+        <td class="cell-o"><span class="chip part">partial</span> Checkpoints saved every 5k; only the training curves were examined</td>
+        <td class="cell-j"><span class="chip yes">done</span> All nine checkpoints of the 8/255 run evaluated (head accuracy falls to 0.2% and then recovers)</td></tr>
+      <tr><td>Objective ablation</td>
+        <td class="cell-o"><span class="chip yes">done</span> feat-only, feat-at, ce-at</td>
+        <td class="cell-j"><span class="chip no">not done</span></td></tr>
+      <tr><td>Per-layer learning-rate ablation</td>
+        <td class="cell-o"><span class="chip yes">done</span> Standard and inverted decay at ε = 3, 6, 9</td>
+        <td class="cell-j"><span class="chip no">not done</span></td></tr>
+
+      <tr class="grp"><td colspan="3">Input gradients</td></tr>
+      <tr><td>Gradient visualization</td>
+        <td class="cell-o"><span class="chip yes">done</span> Gradient of the class log-probability with respect to pixels, on validation and noise images, for every objective and across the ε sweep</td>
+        <td class="cell-j"><span class="chip part">partial</span> Gradients of encoders fitted to neurons, as panels in one overview figure</td></tr>
+      <tr><td>Quantitative gradient statistics</td>
+        <td class="cell-o"><span class="chip yes">done</span> Norm, spatial-frequency centroid, cosine across images, gradient similarity between adjacent ε; 9 models, 32 images</td>
+        <td class="cell-j"><span class="chip part">partial</span> Encoder gradient properties appear in the checkpoint-series figure; the repository has no data table for them</td></tr>
+      <tr><td>Class image synthesis by gradient ascent</td>
+        <td class="cell-o"><span class="chip part">partial</span> feat-at only: 300 steps from noise, confidence above 99%</td>
+        <td class="cell-j"><span class="chip no">not done</span></td></tr>
+
+      <tr class="grp"><td colspan="3">Neural data</td></tr>
+      <tr><td>Encoding of natural-image responses</td>
+        <td class="cell-o"><span class="chip yes">done</span> RidgeCV D² swept over layers, 7 models, three readouts (PCA-750, class token, patch average). Best-layer D²: 0.453 for the original, 0.442–0.463 for the variants</td>
+        <td class="cell-j"><span class="chip yes">done</span> Held-out correlation of ridge readouts, original versus fine-tuned (values in Jacob's repository)</td></tr>
+      <tr><td>Adversarial sensitivity of the fitted encoder</td>
+        <td class="cell-o"><span class="chip no">not done</span></td>
+        <td class="cell-j"><span class="chip yes">done</span> Size of the prediction change under an 8/255 attack, relative to the measured response range, original versus fine-tuned (values in Jacob's repository)</td></tr>
+      <tr><td>Feature accentuation in silico</td>
+        <td class="cell-o"><span class="chip part">partial</span> 7 models, 2 channels (9, 15), 1 seed image, 5 target levels; measures whether the target is reached and in how many steps</td>
+        <td class="cell-j"><span class="chip part">partial</span> The original versus <code>at8_s40000</code>, 1 channel, 5 seed images, 11 target levels; reports an image gallery and the shortfall from target</td></tr>
+      <tr><td>Cross-check of generated images with another robust model</td>
+        <td class="cell-o"><span class="chip no">not done</span></td>
+        <td class="cell-j"><span class="chip yes">done</span> A robust ResNet50 encoder predicts the response to the generated sweeps, across radii and checkpoints</td></tr>
+      <tr><td>Closed-loop experiments in vivo</td>
+        <td class="cell-o"><span class="chip no">not done</span></td>
+        <td class="cell-j"><span class="chip yes">done</span> Control slope, original versus fine-tuned (values in Jacob's repository)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>What cannot be compared yet</h2>
+  <div class="two">
+    <div class="card">
+      <h3>The numbers are on different scales</h3>
+      <ul>
+        <li>Binxu's accuracies use 1,000 images; Jacob's use 50,000</li>
+        <li>Binxu's robust accuracy is L2 and Jacob's is L∞; each side tested only its own training norm</li>
+        <li>Binxu's attack radius differs per model (it equals the training ε)</li>
+        <li>Jacob's attack evaluation covers one fine-tuned model; the radius series has no robustness numbers</li>
+        <li>Feature fidelity is reported as class-token cosine on one side and all-token MSE on the other</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Missing on both sides</h3>
+      <ul>
+        <li>A robustness measure that does not go through a classification head (how far the features move under attack)</li>
+        <li>Robustness across norms</li>
+        <li>k-NN for Binxu's models, so the share of the clean-accuracy drop due to head mismatch is unknown</li>
+        <li>Binxu's models have not been used in closed-loop experiments; Jacob's have no objective comparison</li>
+        <li>Encoding prediction and accentuation for both families on the same neurons with one pipeline</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">The head-to-head evaluation fills the first three gaps: the same 5,000 validation images, Meta's head plus k-NN, PGD-10 in both L∞ and L2, and a stability measure that attacks the tokens directly. It covers the original model, 10 of Binxu's checkpoints and 7 of Jacob's.</p>
+</section>
+
+</main>
+<script>
+(function(){
+  var svg=document.getElementById('axis'),NS='http://www.w3.org/2000/svg';
+  var x0=60,x1=860,lo=Math.log2(0.2),hi=Math.log2(24);
+  function X(v){return x0+(Math.log2(v)-lo)/(hi-lo)*(x1-x0)}
+  function el(n,a,t){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;svg.appendChild(e);return e}
+  var css=function(v){return 'var('+v+')'};
+  [[45,'--ours','Binxu L2'],[95,'--jacob','Jacob L∞']].forEach(function(r){
+    el('line',{x1:x0,x2:x1,y1:r[0],y2:r[0],stroke:css('--line'),'stroke-width':1});
+    el('text',{x:x0-8,y:r[0]+4,'text-anchor':'end','font-size':11,fill:css(r[1]),'font-weight':600},r[2].split(' ')[0]);
+  });
+  [0.25,0.5,1,1.5,3,6,9,18].forEach(function(v){
+    var dead=v===18;
+    el('circle',{cx:X(v),cy:45,r:6,fill:dead?css('--surface'):css('--ours'),stroke:css('--ours'),'stroke-width':2});
+    el('text',{x:X(v),y:28,'text-anchor':'middle','font-size':11,fill:css('--ink'),'font-family':'IBM Plex Mono, monospace'},String(v));
+  });
+  [1,2,4,8].forEach(function(r){
+    var v=r*Math.sqrt(3*224*224)/255;
+    el('rect',{x:X(v)-6,y:89,width:12,height:12,fill:css('--jacob'),transform:'rotate(45 '+X(v)+' 95)'});
+    el('text',{x:X(v),y:120,'text-anchor':'middle','font-size':11,fill:css('--ink'),'font-family':'IBM Plex Mono, monospace'},r+'/255 ≈ '+v.toFixed(1));
+    el('line',{x1:X(v),x2:X(v),y1:52,y2:86,stroke:css('--line'),'stroke-dasharray':'3 3'});
+  });
+  el('text',{x:(x0+x1)/2,y:144,'text-anchor':'middle','font-size':11,fill:css('--muted')},'training radius (L2 units, log axis)');
+})();
+</script>
+</body>
+</html>

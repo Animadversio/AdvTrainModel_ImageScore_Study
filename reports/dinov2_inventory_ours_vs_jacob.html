@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鲁棒 DINOv2 两边的模型与测试清单</title>
+<meta name="claude:search" content="两套对抗微调 DINOv2 ViT-B/14 工作的清单：一套是 L2 的 PAG 微调，一套是 L∞ 的 token 蒸馏。页面用表格列出每边现有的 checkpoint、训练配方、各自做过的测试以及测试覆盖的缺口。属于研究项目的模型盘点和评测覆盖对照表。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* layout: single reading column, max 1080px; two-colour identity (ours / jacob) carried through chips, table stripes and the radius axis */
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --ink:#1b2230; --muted:#5d6779; --line:#dfe3ea;
+  --ours:#1f5fa8; --ours-soft:#e4eefa; --jacob:#b23a57; --jacob-soft:#fae7ec;
+  --yes:#1f7a4d; --part:#a2670a; --no:#8a93a3;
+  --font-body:"IBM Plex Sans","PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#12161d; --surface:#1a202a; --ink:#e6eaf1; --muted:#9aa5b8; --line:#2c3443;
+    --ours:#7fb2ee; --ours-soft:#1b2c44; --jacob:#f08fa6; --jacob-soft:#40202b;
+    --yes:#5fcf97; --part:#e2b057; --no:#6f7a8c; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#12161d; --surface:#1a202a; --ink:#e6eaf1; --muted:#9aa5b8; --line:#2c3443;
+  --ours:#7fb2ee; --ours-soft:#1b2c44; --jacob:#f08fa6; --jacob-soft:#40202b;
+  --yes:#5fcf97; --part:#e2b057; --no:#6f7a8c; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.65}
+main{max-width:1080px;margin:0 auto;padding:36px 20px 72px;display:flex;flex-direction:column;gap:40px}
+h1{font-size:28px;line-height:1.25;margin:0 0 10px;font-weight:600;text-wrap:balance}
+h2{font-size:19px;margin:0 0 6px;font-weight:600;text-wrap:balance}
+h3{font-size:15px;margin:0 0 8px;font-weight:600}
+p{margin:0 0 10px;max-width:68ch}
+.lede{color:var(--muted);max-width:70ch}
+.note{color:var(--muted);font-size:13.5px}
+section{display:flex;flex-direction:column;gap:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px 20px;border-top:3px solid var(--line)}
+.card.ours{border-top-color:var(--ours)} .card.jacob{border-top-color:var(--jacob)}
+.card ul{margin:0;padding-left:18px} .card li{margin:3px 0}
+.who{font-size:12px;font-weight:600;letter-spacing:.04em;margin-bottom:4px}
+.ours .who,.t-ours{color:var(--ours)} .jacob .who,.t-jacob{color:var(--jacob)}
+.big{font-family:var(--font-mono);font-size:26px;font-weight:500;line-height:1.2}
+.wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{font-weight:600;font-size:12.5px;color:var(--muted);background:var(--bg);white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+td.n,th.n{text-align:right;font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.k{font-family:var(--font-mono);font-size:12.5px;white-space:nowrap}
+tr.grp td{background:var(--bg);font-weight:600;font-size:12.5px;color:var(--muted)}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.chip.yes{color:var(--yes);border:1px solid var(--yes)}
+.chip.part{color:var(--part);border:1px solid var(--part)}
+.chip.no{color:var(--no);border:1px dashed var(--no)}
+.cell-o{border-left:3px solid var(--ours)} .cell-j{border-left:3px solid var(--jacob)}
+.axis{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px 8px}
+.axis svg{display:block;width:100%;height:auto;min-width:620px}
+.axis .scroll{overflow-x:auto}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+code{font-family:var(--font-mono);font-size:12.5px;background:var(--bg);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>鲁棒 DINOv2：两边各有什么模型、各做了什么测试</h1>
+  <p class="lede">两边都是把 DINOv2 ViT-B/14（4 个 register）对抗微调，用冻结的原始模型当 teacher。差别在威胁模型、对齐哪些 token、训多久，以及事后怎么评测。这一页只盘点现状，统一协议下的 head-to-head 已跑完，结果在 <code>reports/dinov2_compare_jacob.md</code>，这里只引用了半径换算一条。</p>
+  <p class="note">数据来源：本 repo 的 <code>dinov2_pag_registry.json</code>、checkpoint 元数据和 <code>reports/</code>；Jacob 的 GitHub README、<code>results/imagenet-accuracy.csv</code> 和 Hugging Face 权重。整理于 2026-12-16。</p>
+</header>
+
+<section>
+  <h2>一眼对比</h2>
+  <div class="two">
+    <div class="card ours">
+      <div class="who">我的 · adv_train_image_score_study</div>
+      <div class="big">15 个 DINOv2 run</div>
+      <ul>
+        <li>L2 PGD-5，3 种训练目标，8 个半径</li>
+        <li>每个 run 每 5k 步存一个 checkpoint</li>
+        <li>评测偏轻：1,000 张 val，一个 head，一种攻击</li>
+        <li>分析偏梯度：输入梯度可视化、梯度统计、类别合成</li>
+        <li>神经数据只到 in-silico（编码预测、accentuation 收敛）</li>
+        <li>另有 CIFAR-10 ResNet18 线，约 40 个模型（Jacob 没有对应物）</li>
+      </ul>
+    </div>
+    <div class="card jacob">
+      <div class="who">JACOB · dinov2-robust</div>
+      <div class="big">27 个 checkpoint</div>
+      <ul>
+        <li>L∞ PGD-7，1 种训练目标，4 个半径</li>
+        <li>4 个 run 的时间序列，8/255 那条续训到 40k 步</li>
+        <li>评测偏重：50,000 张 val，4 种读出方式，带 95% 置信区间</li>
+        <li>但攻击测试只做了 1 个微调模型</li>
+        <li>有真实闭环实验</li>
+        <li>没有目标函数 ablation，没有 LLRD</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>训练半径放在同一根轴上</h2>
+  <p>L∞ 半径 r/255 的立方体顶点在 224×224×3 输入上的 L2 范数是 1.52·r，所以 Jacob 的 1、2、4、8 大致落在 L2 的 1.5、3、6、12。这只是名义上的对应：L2 球严格包含对应的 L∞ 立方体，是更强的威胁模型。</p>
+  <p><strong>实测更新：</strong>在统一协议的评测里，按 clean 准确率、CLS 余弦和梯度范数来配，Jacob 的 r/255 实际相当于 L2 ε ≈ 0.5–0.7·r：1/255 对应 ε=0.5，2/255 对应 ε=1，4/255 落在 1.5 和 3 之间，8/255 接近 6。下图的名义位置把他的半径高估了两到三倍。</p>
+  <div class="axis">
+    <div class="scroll"><svg id="axis" viewBox="0 0 900 150" role="img" aria-label="两边训练半径在 L2 对数轴上的位置"></svg></div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--ours)"></span>我的 feat-only 梯子（20k 步）</span>
+      <span><span class="dot" style="background:var(--jacob)"></span>Jacob 的半径（5k 步）</span>
+      <span>空心 = 模型已崩（ε=18，clean 5.9%）</span>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>我有什么模型：DINOv2</h2>
+  <p class="note">nat / adv / cls_cos 是训练脚本自带的评测：1,000 张 val，冻结的 Meta 4 层 head；adv 是 L2 PGD-20，半径等于各自的训练 ε；cls_cos 是 CLS token 与原始模型的余弦。所以不同 ε 行之间的 adv 不可直接比。</p>
+  <div class="wrap"><table>
+    <thead><tr><th>run</th><th>目标</th><th class="n">L2 ε</th><th class="n">步数</th><th class="n">nat</th><th class="n">adv @ε</th><th class="n">cls_cos</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr class="grp"><td colspan="8">目标函数对比（同一 ε，50k 步完整退火）</td></tr>
+      <tr><td class="k">feat-only_eps1p5_50k</td><td>CLS MSE</td><td class="n">1.5</td><td class="n">50k</td><td class="n">83.0</td><td class="n">58.3</td><td class="n">0.936</td><td>CLIPAG 的直接类比</td></tr>
+      <tr><td class="k">feat-at_eps1p5_50k</td><td>CE + CLS MSE</td><td class="n">1.5</td><td class="n">50k</td><td class="n">81.9</td><td class="n">65.0</td><td class="n">0.885</td><td></td></tr>
+      <tr><td class="k">ce-at_eps1p5_50k</td><td>CE</td><td class="n">1.5</td><td class="n">50k</td><td class="n">80.9</td><td class="n">65.6</td><td class="n">0.782</td><td>标准对抗训练基线</td></tr>
+      <tr class="grp"><td colspan="8">feat-only 半径梯子（20k 步，同一 schedule）</td></tr>
+      <tr><td class="k">feat-only_eps0p25_20k</td><td>CLS MSE</td><td class="n">0.25</td><td class="n">20k</td><td class="n">84.8</td><td class="n">75.3</td><td class="n">0.986</td><td></td></tr>
+      <tr><td class="k">feat-only_eps0p5_20k</td><td>CLS MSE</td><td class="n">0.5</td><td class="n">20k</td><td class="n">84.6</td><td class="n">70.4</td><td class="n">0.973</td><td></td></tr>
+      <tr><td class="k">feat-only_eps1_20k</td><td>CLS MSE</td><td class="n">1</td><td class="n">20k</td><td class="n">84.1</td><td class="n">62.6</td><td class="n">0.950</td><td></td></tr>
+      <tr><td class="k">feat-only_eps1p5_20k</td><td>CLS MSE</td><td class="n">1.5</td><td class="n">20k</td><td class="n">82.8</td><td class="n">56.0</td><td class="n">0.930</td><td></td></tr>
+      <tr><td class="k">feat-only_eps3_20k</td><td>CLS MSE</td><td class="n">3</td><td class="n">20k</td><td class="n">78.5</td><td class="n">40.6</td><td class="n">0.873</td><td></td></tr>
+      <tr><td class="k">feat-only_eps6_20k</td><td>CLS MSE</td><td class="n">6</td><td class="n">20k</td><td class="n">63.6</td><td class="n">20.9</td><td class="n">0.758</td><td></td></tr>
+      <tr><td class="k">feat-only_eps9_20k</td><td>CLS MSE</td><td class="n">9</td><td class="n">20k</td><td class="n">43.9</td><td class="n">8.7</td><td class="n">0.614</td><td></td></tr>
+      <tr><td class="k">feat-only_eps18_20k</td><td>CLS MSE</td><td class="n">18</td><td class="n">20k</td><td class="n">5.9</td><td class="n">0.6</td><td class="n">—</td><td>模型已崩，没进 registry</td></tr>
+      <tr class="grp"><td colspan="8">反向 LLRD（浅层拿峰值学习率），20k 步</td></tr>
+      <tr><td class="k">feat-only_eps3_invllrd</td><td>CLS MSE</td><td class="n">3</td><td class="n">20k</td><td class="n">—</td><td class="n">41.2</td><td class="n">—</td><td rowspan="3">adv 是训练中的最好值；与标准 LLRD 无明显差别，没进 registry</td></tr>
+      <tr><td class="k">feat-only_eps6_invllrd</td><td>CLS MSE</td><td class="n">6</td><td class="n">20k</td><td class="n">—</td><td class="n">19.8</td><td class="n">—</td></tr>
+      <tr><td class="k">feat-only_eps9_invllrd</td><td>CLS MSE</td><td class="n">9</td><td class="n">20k</td><td class="n">—</td><td class="n">8.4</td><td class="n">—</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">位置：<code>$hvd_store/DL_Projects/adv_train_image_score_study/dinov2_pag_*</code>。权重在 checkpoint 的 <code>student</code> 键下。原始 DINOv2 在同一评测下约 84.2% / 0%。</p>
+
+  <h3>我有什么模型：CIFAR-10 ResNet18（Jacob 没有这条线）</h3>
+  <div class="wrap"><table>
+    <thead><tr><th>组</th><th class="n">模型数</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td>从零训练</td><td class="n">19</td><td>3 个 clean 种子，加 16 个对抗训练：L2 ε ∈ {0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5} × 攻击步数 {1, 7}</td></tr>
+      <tr><td>攻击步数 sweep</td><td class="n">5</td><td>ε=0.5，步数 1 / 2 / 3 / 5 / 7</td></tr>
+      <tr><td>冻结层微调 ablation</td><td class="n">12</td><td>从 clean 预训练出发，只对抗训练一部分层（full、backbone、early3、late+BN、BN only、head only 等）</td></tr>
+      <tr><td>CPT 对照</td><td class="n">3</td><td>翻转攻击方向的 CPT、clean 微调、标准 AT 参考</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Jacob 有什么模型</h2>
+  <p class="note">全部是同一个目标：全部 261 个 token（CLS + 4 register + 256 patch）的 MSE 对齐 teacher。数字来自他的 <code>results/imagenet-accuracy.csv</code>，50,000 张 val。空白表示这个 checkpoint 有权重但没评测。</p>
+  <div class="wrap"><table>
+    <thead><tr><th>checkpoint</th><th class="n">L∞ r/255</th><th class="n">步数</th><th class="n">Meta head4</th><th class="n">Meta head1</th><th class="n">k-NN</th><th class="n">新 probe</th><th class="n">攻击 1 / 4 / 8</th></tr></thead>
+    <tbody>
+      <tr><td class="k">original</td><td class="n">0</td><td class="n">0</td><td class="n">84.6</td><td class="n">84.4</td><td class="n">79.7</td><td class="n">80.6</td><td class="n">2.7 / 0.0 / 0.0</td></tr>
+      <tr class="grp"><td colspan="8">半径序列</td></tr>
+      <tr><td class="k">at1_s5000</td><td class="n">1</td><td class="n">5,000</td><td class="n">83.9</td><td class="n">83.8</td><td class="n">79.4</td><td class="n">80.0</td><td class="n">—</td></tr>
+      <tr><td class="k">at2_s5000</td><td class="n">2</td><td class="n">5,000</td><td class="n">82.7</td><td class="n">82.8</td><td class="n">78.7</td><td class="n">78.8</td><td class="n">—</td></tr>
+      <tr><td class="k">at4_s5000</td><td class="n">4</td><td class="n">5,000</td><td class="n">79.0</td><td class="n">79.7</td><td class="n">76.4</td><td class="n">76.2</td><td class="n">—</td></tr>
+      <tr><td class="k">at{1,2,4}_s{100…2000}</td><td class="n">1, 2, 4</td><td class="n">100–2,000</td><td class="n" colspan="5" style="text-align:left;font-family:var(--font-body)">15 个早期 checkpoint，只有权重，没有任何评测</td></tr>
+      <tr class="grp"><td colspan="8">8/255 的时间序列（10k 起是从 5k 续训，重置了 optimizer 和 warm-up）</td></tr>
+      <tr><td class="k">at8_s100</td><td class="n">8</td><td class="n">100</td><td class="n">0.2</td><td class="n">0.3</td><td class="n">17.8</td><td class="n">42.5</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s200</td><td class="n">8</td><td class="n">200</td><td class="n">0.5</td><td class="n">0.6</td><td class="n">23.3</td><td class="n">47.1</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s500</td><td class="n">8</td><td class="n">500</td><td class="n">16.4</td><td class="n">20.7</td><td class="n">47.3</td><td class="n">59.3</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s1000</td><td class="n">8</td><td class="n">1,000</td><td class="n">47.7</td><td class="n">52.8</td><td class="n">61.4</td><td class="n">66.0</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s2000</td><td class="n">8</td><td class="n">2,000</td><td class="n">58.5</td><td class="n">62.2</td><td class="n">64.5</td><td class="n">66.8</td><td class="n">—</td></tr>
+      <tr><td class="k"><strong>at8_s5000</strong></td><td class="n">8</td><td class="n">5,000</td><td class="n">65.4</td><td class="n">68.2</td><td class="n">68.1</td><td class="n">69.0</td><td class="n">60.0 / 37.0 / 14.1</td></tr>
+      <tr><td class="k">at8_s10000</td><td class="n">8</td><td class="n">10,000</td><td class="n">67.4</td><td class="n">70.1</td><td class="n">69.4</td><td class="n">69.7</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s20000</td><td class="n">8</td><td class="n">20,000</td><td class="n">69.3</td><td class="n">71.5</td><td class="n">70.4</td><td class="n">70.3</td><td class="n">—</td></tr>
+      <tr><td class="k">at8_s40000</td><td class="n">8</td><td class="n">40,000</td><td class="n">70.9</td><td class="n">72.7</td><td class="n">71.3</td><td class="n">71.0</td><td class="n">—</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note"><code>at8_s5000</code> 是闭环猴子实验用的 backbone；accentuation gallery 用的是 <code>at8_s40000</code>。位置：权重 <code>~/code/dinov2-robust</code>，代码 <code>~/code/dinov2-robust-code</code>。权重是裸的 <code>state_dict</code>。</p>
+</section>
+
+<section>
+  <h2>训练配方</h2>
+  <div class="wrap"><table>
+    <thead><tr><th></th><th class="cell-o">我的</th><th class="cell-j">Jacob</th></tr></thead>
+    <tbody>
+      <tr><td>攻击</td><td class="cell-o">L2，PGD-5，随机起点</td><td class="cell-j">L∞，PGD-7，随机起点</td></tr>
+      <tr><td>对齐目标</td><td class="cell-o">最终 CLS token 的 MSE（feat-only）；另有 CE、CE+MSE</td><td class="cell-j">最终 LayerNorm 后全部 261 个 token 的 MSE</td></tr>
+      <tr><td>是否用标签</td><td class="cell-o">feat-only 不用；feat-at 和 ce-at 用（经过冻结的 Meta head）</td><td class="cell-j">不用</td></tr>
+      <tr><td>优化器</td><td class="cell-o">AdamW，峰值 2e-5，wd 1e-4</td><td class="cell-j">AdamW，1e-5，wd 1e-4</td></tr>
+      <tr><td>学习率 schedule</td><td class="cell-o">2k 步 warm-up，cosine 降到 1e-7</td><td class="cell-j">50 步 warm-up，之后常数</td></tr>
+      <tr><td>逐层学习率</td><td class="cell-o">LLRD 0.75（深层学习率高）</td><td class="cell-j">无，所有层相同</td></tr>
+      <tr><td>batch / 精度</td><td class="cell-o">64，fp32</td><td class="cell-j">128，bf16 autocast</td></tr>
+      <tr><td>步数</td><td class="cell-o">20k 或 50k</td><td class="cell-j">5k 为主，一条到 40k</td></tr>
+      <tr><td>数据增强</td><td class="cell-o">RandomResizedCrop 224（默认 scale）</td><td class="cell-j">RandomResizedCrop 224，scale 0.35–1，水平翻转</td></tr>
+      <tr><td>看过的图片量</td><td class="cell-o">128 万（20k）到 320 万（50k）</td><td class="cell-j">64 万（5k）到 512 万（40k）</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>各自做了什么测试</h2>
+  <div class="legend">
+    <span><span class="chip yes">做了</span></span>
+    <span><span class="chip part">部分</span> 只覆盖少数模型，或规模很小</span>
+    <span><span class="chip no">没做</span></span>
+  </div>
+  <div class="wrap"><table>
+    <thead><tr><th>测试</th><th class="cell-o">我的</th><th class="cell-j">Jacob</th></tr></thead>
+    <tbody>
+      <tr class="grp"><td colspan="3">ImageNet 识别</td></tr>
+      <tr><td>Clean，Meta 4 层 head</td>
+        <td class="cell-o"><span class="chip part">部分</span> 全部 15 个 run，但只用 1,000 张 val，训练中每 500 步测一次</td>
+        <td class="cell-j"><span class="chip yes">做了</span> 50,000 张 val，原始模型加 12 个 checkpoint，带 95% CI 和配对差</td></tr>
+      <tr><td>Clean，Meta 1 层 head</td>
+        <td class="cell-o"><span class="chip no">没做</span></td>
+        <td class="cell-j"><span class="chip yes">做了</span> 同上 13 个模型</td></tr>
+      <tr><td>Clean，不依赖旧 head（k-NN、重训 linear probe）</td>
+        <td class="cell-o"><span class="chip no">没做</span> 所以我的 nat acc 混着“特征变差”和“head 不再匹配”两种原因</td>
+        <td class="cell-j"><span class="chip yes">做了</span> k-NN（k=20，每类 200 张 train）和新训的 probe，同上 13 个模型</td></tr>
+      <tr><td>对抗鲁棒准确率</td>
+        <td class="cell-o"><span class="chip part">部分</span> L2 PGD-20，只在各自的训练 ε 上测，1,000 张图，全部 run</td>
+        <td class="cell-j"><span class="chip part">部分</span> L∞ PGD-10，半径 1 / 4 / 8，5,000 张图，但只测了原始模型和 <code>at8_s5000</code></td></tr>
+      <tr><td>跨范数鲁棒性（L2 训的测 L∞，反之亦然）</td>
+        <td class="cell-o"><span class="chip no">没做</span></td>
+        <td class="cell-j"><span class="chip no">没做</span></td></tr>
+
+      <tr class="grp"><td colspan="3">特征与训练过程</td></tr>
+      <tr><td>特征偏离原始模型的程度</td>
+        <td class="cell-o"><span class="chip yes">做了</span> CLS 余弦（cls_cos），全部 run，随训练记录</td>
+        <td class="cell-j"><span class="chip part">部分</span> 只有训练 loss 里的 clean token MSE（每 50 步，训练 minibatch 上）</td></tr>
+      <tr><td>训练曲线</td>
+        <td class="cell-o"><span class="chip yes">做了</span> TensorBoard：nat / adv / cls_cos，每 500 步</td>
+        <td class="cell-j"><span class="chip yes">做了</span> 攻击后与 clean 的 token 距离，每 50 步，4 条 run 都有 log</td></tr>
+      <tr><td>训练时长的影响</td>
+        <td class="cell-o"><span class="chip part">部分</span> 每 5k 存了 checkpoint，只看了训练曲线，没单独分析</td>
+        <td class="cell-j"><span class="chip yes">做了</span> 8/255 的 9 个时间点全部评测（head 准确率先崩到 0.2% 再恢复）</td></tr>
+      <tr><td>训练目标 ablation</td>
+        <td class="cell-o"><span class="chip yes">做了</span> feat-only / feat-at / ce-at</td>
+        <td class="cell-j"><span class="chip no">没做</span></td></tr>
+      <tr><td>逐层学习率 ablation</td>
+        <td class="cell-o"><span class="chip yes">做了</span> 标准与反向 LLRD，ε = 3 / 6 / 9</td>
+        <td class="cell-j"><span class="chip no">没做</span></td></tr>
+
+      <tr class="grp"><td colspan="3">输入梯度（PAG）</td></tr>
+      <tr><td>梯度可视化</td>
+        <td class="cell-o"><span class="chip yes">做了</span> 分类 log-prob 对像素的梯度，val 图和噪声图，各目标和 ε sweep 都有</td>
+        <td class="cell-j"><span class="chip part">部分</span> 拟合到神经元的 encoder 的梯度，放在一张总览图里</td></tr>
+      <tr><td>梯度定量统计</td>
+        <td class="cell-o"><span class="chip yes">做了</span> 范数、空间频率重心、跨图余弦、相邻 ε 的梯度相似度；9 个模型，32 张图</td>
+        <td class="cell-j"><span class="chip part">部分</span> checkpoint 序列图里有 encoder 梯度性质，repo 里没有数据表</td></tr>
+      <tr><td>梯度上升合成类别图像</td>
+        <td class="cell-o"><span class="chip part">部分</span> 只做了 feat-at：300 步，从噪声出发，置信度 &gt;99%</td>
+        <td class="cell-j"><span class="chip no">没做</span></td></tr>
+
+      <tr class="grp"><td colspan="3">神经数据</td></tr>
+      <tr><td>自然图像编码预测</td>
+        <td class="cell-o"><span class="chip yes">做了</span> RidgeCV 的 D² 逐层扫描，7 个模型，3 种读出（PCA-750、CLS、patch 平均）。最好层 D²：原始 0.453，各变体 0.442–0.463</td>
+        <td class="cell-j"><span class="chip yes">做了</span> ridge 读出的 held-out 相关，原始对微调（数值见 Jacob 的 repo）</td></tr>
+      <tr><td>拟合后 encoder 的对抗敏感度</td>
+        <td class="cell-o"><span class="chip no">没做</span></td>
+        <td class="cell-j"><span class="chip yes">做了</span> 8/255 攻击下预测的变化量相对实测响应范围的比例，原始对微调（数值见 Jacob 的 repo）</td></tr>
+      <tr><td>Feature accentuation（in-silico）</td>
+        <td class="cell-o"><span class="chip part">部分</span> 7 个模型，2 个 channel（9、15），1 张种子图，5 个目标水平；测的是能否达到目标和需要多少步</td>
+        <td class="cell-j"><span class="chip part">部分</span> 原始对 <code>at8_s40000</code>，1 个 channel，5 张种子图，11 个目标水平；给的是图像 gallery 和达标误差</td></tr>
+      <tr><td>用另一个鲁棒模型交叉验证生成图</td>
+        <td class="cell-o"><span class="chip no">没做</span></td>
+        <td class="cell-j"><span class="chip yes">做了</span> 用鲁棒 ResNet50 encoder 预测生成的 sweep，跨半径和时间点</td></tr>
+      <tr><td>闭环在体实验</td>
+        <td class="cell-o"><span class="chip no">没做</span></td>
+        <td class="cell-j"><span class="chip yes">做了</span> 控制斜率，原始对微调（数值见 Jacob 的 repo）</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>现在比不了的地方</h2>
+  <div class="two">
+    <div class="card">
+      <h3>数字不在同一把尺上</h3>
+      <ul>
+        <li>我的准确率是 1,000 张图，他的是 50,000 张</li>
+        <li>我的鲁棒准确率是 L2，他的是 L∞，而且各自只测了自己训练用的范数</li>
+        <li>我的 adv 每个模型用的半径不同（等于训练 ε）</li>
+        <li>他的攻击测试只有一个微调模型，半径序列完全没测鲁棒性</li>
+        <li>特征保真度：我报 CLS 余弦，他报全 token MSE</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>两边都缺的</h3>
+      <ul>
+        <li>不经过分类 head 的鲁棒性度量（特征本身在攻击下动了多少）</li>
+        <li>跨范数的鲁棒性</li>
+        <li>我的模型没有 k-NN，所以不知道 nat acc 下降有多少是 head 失配</li>
+        <li>我的模型没上过闭环实验；他的模型没有目标函数对照</li>
+        <li>同一批神经元、同一套流程下两族模型的编码预测和 accentuation</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">已跑完的 head-to-head 补上了前三项：同一批 5,000 张 val、同一个 Meta head 加 k-NN、L∞ 和 L2 两种 PGD-10、再加一个直接攻击 token 的稳定性度量，覆盖原始模型、我的 10 个和 Jacob 的 7 个 checkpoint。</p>
+</section>
+
+</main>
+<script>
+(function(){
+  var svg=document.getElementById('axis'),NS='http://www.w3.org/2000/svg';
+  var x0=60,x1=860,lo=Math.log2(0.2),hi=Math.log2(24);
+  function X(v){return x0+(Math.log2(v)-lo)/(hi-lo)*(x1-x0)}
+  function el(n,a,t){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;svg.appendChild(e);return e}
+  var css=function(v){return 'var('+v+')'};
+  [[45,'--ours','我的 L2 ε'],[95,'--jacob','Jacob L∞']].forEach(function(r){
+    el('line',{x1:x0,x2:x1,y1:r[0],y2:r[0],stroke:css('--line'),'stroke-width':1});
+    el('text',{x:x0-8,y:r[0]+4,'text-anchor':'end','font-size':11,fill:css(r[1]),'font-weight':600},r[2].split(' ')[0]);
+  });
+  [0.25,0.5,1,1.5,3,6,9,18].forEach(function(v){
+    var dead=v===18;
+    el('circle',{cx:X(v),cy:45,r:6,fill:dead?css('--surface'):css('--ours'),stroke:css('--ours'),'stroke-width':2});
+    el('text',{x:X(v),y:28,'text-anchor':'middle','font-size':11,fill:css('--ink'),'font-family':'IBM Plex Mono, monospace'},String(v));
+  });
+  [1,2,4,8].forEach(function(r){
+    var v=r*Math.sqrt(3*224*224)/255;
+    el('rect',{x:X(v)-6,y:89,width:12,height:12,fill:css('--jacob'),transform:'rotate(45 '+X(v)+' 95)'});
+    el('text',{x:X(v),y:120,'text-anchor':'middle','font-size':11,fill:css('--ink'),'font-family':'IBM Plex Mono, monospace'},r+'/255 ≈ '+v.toFixed(1));
+    el('line',{x1:X(v),x2:X(v),y1:52,y2:86,stroke:css('--line'),'stroke-dasharray':'3 3'});
+  });
+  el('text',{x:(x0+x1)/2,y:144,'text-anchor':'middle','font-size':11,fill:css('--muted')},'训练半径（L2 单位，对数轴）');
+})();
+</script>
+</body>
+</html>
