@@ -18,7 +18,7 @@ adv_train_image_score_study/
 
 ```bash
 # Install the robustness library (from local clone)
-pip install -e /n/home12/binxuwang/Github/robustness
+pip install -e /groups/binxuwang/binxuwanglab/home_backup_20261201/Github/robustness
 
 # Or install from PyPI
 pip install robustness
@@ -26,6 +26,6 @@ pip install robustness
 
 ## Key References
 
-- MadryLab/robustness: `/n/home12/binxuwang/Github/robustness/` (see CLAUDE.md there)
+- MadryLab/robustness: `/groups/binxuwang/binxuwanglab/home_backup_20261201/Github/robustness/` (see CLAUDE.md there)
 - HuggingFace pretrained models: `madrylab/robust-imagenet-models`
 - Madry et al. 2018: "Towards Deep Learning Models Resistant to Adversarial Attacks"
