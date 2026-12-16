@@ -35,7 +35,7 @@ from robustness.datasets import CIFAR
 from cox.utils import Parameters
 import cox.store
 
-STORE_DIR = "/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang"
+STORE_DIR = "/groups/binxuwang/binxuwanglab/Harvard_Transfer"
 DEFAULT_DATA = os.path.join(STORE_DIR, "Datasets")
 DEFAULT_OUT  = os.path.join(STORE_DIR, "DL_Projects", "adv_train_image_score_study")
 

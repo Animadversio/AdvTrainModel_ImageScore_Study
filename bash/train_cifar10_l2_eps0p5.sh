@@ -6,16 +6,16 @@
 #SBATCH -t 02:00:00
 #SBATCH --gres=gpu:1
 #SBATCH -A kempner_binxuwang_lab
-#SBATCH -o /n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_cifar10_adv_l2_0p5.log
-#SBATCH -e /n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_cifar10_adv_l2_0p5.err
+#SBATCH -o /groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study/bash/logs/%j_cifar10_adv_l2_0p5.log
+#SBATCH -e /groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study/bash/logs/%j_cifar10_adv_l2_0p5.err
 
 # ---- Environment ----
 source ~/.bashrc
 mamba activate torch2
 
 # ---- Paths ----
-REPO=/n/home12/binxuwang/Github/adv_train_image_score_study
-STORE_DIR=/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang
+REPO=/groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study
+STORE_DIR=/groups/binxuwang/binxuwanglab/Harvard_Transfer
 DATA_DIR=$STORE_DIR/Datasets
 FINAL_DIR=$STORE_DIR/DL_Projects/adv_train_image_score_study
 # Use local /tmp for checkpoint writes to avoid Lustre I/O errors on frequent small writes

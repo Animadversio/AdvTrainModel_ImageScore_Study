@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=finetune_adv
-#SBATCH --output=/n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_%a_finetune_adv.err
-#SBATCH --error=/n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%j_%a_finetune_adv.err
+#SBATCH --output=/groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study/bash/logs/%j_%a_finetune_adv.err
+#SBATCH --error=/groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study/bash/logs/%j_%a_finetune_adv.err
 #SBATCH --partition=kempner_h100
 #SBATCH --account=kempner_binxuwang_lab
 #SBATCH --nodes=1
@@ -46,7 +46,7 @@ echo "Task $TASK: freeze=$FREEZE  exp=$EXPNAME"
 source /n/sw/Miniforge3-26.1.0-0/etc/profile.d/conda.sh
 conda activate /n/home12/binxuwang/.conda/envs/torch2
 
-export STORE_DIR="/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang"
+export STORE_DIR="/groups/binxuwang/binxuwanglab/Harvard_Transfer"
 TMP_OUT="/tmp/finetune_${SLURM_JOB_ID}_${TASK}"
 
 # ── Find clean pretrained checkpoint ────────────────────────────────────────
@@ -67,7 +67,7 @@ else
 fi
 
 # ── Run ──────────────────────────────────────────────────────────────────────
-python /n/home12/binxuwang/Github/adv_train_image_score_study/scripts/finetune_adv_standalone.py \
+python /groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study/scripts/finetune_adv_standalone.py \
     --data     "${STORE_DIR}/Datasets" \
     --out-dir  "$TMP_OUT" \
     --exp-name "$EXPNAME" \

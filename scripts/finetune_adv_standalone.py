@@ -51,7 +51,7 @@ from torchvision import datasets, transforms
 CIFAR_MEAN = torch.tensor([0.4914, 0.4822, 0.4465])
 CIFAR_STD  = torch.tensor([0.2023, 0.1994, 0.2010])
 
-STORE_DIR    = "/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang"
+STORE_DIR    = "/groups/binxuwang/binxuwanglab/Harvard_Transfer"
 DEFAULT_DATA = os.path.join(STORE_DIR, "Datasets")
 DEFAULT_OUT  = os.path.join(STORE_DIR, "DL_Projects", "adv_train_image_score_study")
 
@@ -230,9 +230,14 @@ def frozen_eval_mode(model, mode):
 # ---------------------------------------------------------------------------
 
 def pgd_attack(model, x, y, constraint, eps, step_size, n_steps,
-               random_start=True, use_best=True):
+               random_start=True, use_best=True, flip=False):
+    """
+    PGD attack.  flip=True → cooperative perturbation: gradient is negated so
+    the perturbation *minimises* the loss (maximises model confidence on y).
+    """
     model.eval()
     x_orig = x.detach()
+    sign   = -1 if flip else 1   # negate gradient direction when flipping
 
     if random_start:
         if constraint == 'inf':
@@ -246,7 +251,8 @@ def pgd_attack(model, x, y, constraint, eps, step_size, n_steps,
     else:
         x_adv = x_orig.clone()
 
-    best_loss = torch.full((x.shape[0],), -1e9, device=x.device)
+    # For flipped attack track min loss; for standard track max loss
+    best_loss = torch.full((x.shape[0],), 1e9 if flip else -1e9, device=x.device)
     best_x    = x_adv.clone()
     criterion = nn.CrossEntropyLoss(reduction='none')
 
@@ -257,11 +263,11 @@ def pgd_attack(model, x, y, constraint, eps, step_size, n_steps,
         with torch.no_grad():
             grad = x_adv.grad
             if constraint == 'inf':
-                x_adv = x_adv + step_size * grad.sign()
+                x_adv = x_adv + sign * step_size * grad.sign()
             else:
                 l = grad.ndim - 1
                 g_norm = grad.view(grad.shape[0], -1).norm(dim=1).view(-1, *([1]*l))
-                x_adv  = x_adv + step_size * grad / (g_norm + 1e-10)
+                x_adv  = x_adv + sign * step_size * grad / (g_norm + 1e-10)
             delta = x_adv - x_orig
             if constraint == 'inf':
                 delta = delta.clamp(-eps, eps)
@@ -271,7 +277,7 @@ def pgd_attack(model, x, y, constraint, eps, step_size, n_steps,
                 delta  = delta * (eps / d_norm.clamp(min=eps)).clamp(max=1)
             x_adv = (x_orig + delta).clamp(0, 1)
             if use_best:
-                improved = losses > best_loss
+                improved = (losses < best_loss) if flip else (losses > best_loss)
                 best_loss[improved] = losses[improved]
                 best_x[improved]    = x_adv[improved]
 
@@ -314,7 +320,8 @@ def train_epoch(model, loader, optimizer, args, device):
                                 step_size=args.attack_lr,
                                 n_steps=args.attack_steps,
                                 random_start=bool(args.random_start),
-                                use_best=True)
+                                use_best=True,
+                                flip=args.flip_attack)
             model.train()
             frozen_eval_mode(model, args.freeze_layers)
             inp = x_adv
@@ -420,6 +427,8 @@ def get_args():
     p.add_argument("--attack-lr",    type=float, default=None)
     p.add_argument("--attack-steps", type=int,   default=7)
     p.add_argument("--random-start", type=int,   default=1, choices=[0, 1])
+    p.add_argument("--flip-attack",  action="store_true",
+                   help="Flip attack sign: minimise loss (cooperative) instead of maximise (adversarial)")
 
     # misc
     p.add_argument("--resume",     type=str,  default=None)

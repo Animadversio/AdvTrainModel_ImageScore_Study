@@ -7,8 +7,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH -A kempner_binxuwang_lab
 #SBATCH --array=0-4
-#SBATCH -o /n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%A_%a_adv_steps_sweep.log
-#SBATCH -e /n/home12/binxuwang/Github/adv_train_image_score_study/bash/logs/%A_%a_adv_steps_sweep.err
+#SBATCH -o /groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study/bash/logs/%A_%a_adv_steps_sweep.log
+#SBATCH -e /groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study/bash/logs/%A_%a_adv_steps_sweep.err
 
 # ---- Attack steps sweep: 1, 2, 3, 5, 7 ----
 # Array index → attack steps
@@ -20,8 +20,8 @@ source ~/.bashrc
 # torch2 is the default conda env on this cluster
 
 # ---- Paths ----
-REPO=/n/home12/binxuwang/Github/adv_train_image_score_study
-STORE_DIR=/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang
+REPO=/groups/binxuwang/binxuwanglab/home_backup_20261201/Github/adv_train_image_score_study
+STORE_DIR=/groups/binxuwang/binxuwanglab/Harvard_Transfer
 DATA_DIR=$STORE_DIR/Datasets
 FINAL_DIR=$STORE_DIR/DL_Projects/adv_train_image_score_study
 LOCAL_OUT=/tmp/adv_standalone_sweep_${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}

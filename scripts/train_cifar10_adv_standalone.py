@@ -49,7 +49,7 @@ from torchvision import datasets, transforms
 CIFAR_MEAN = torch.tensor([0.4914, 0.4822, 0.4465])
 CIFAR_STD  = torch.tensor([0.2023, 0.1994, 0.2010])
 
-STORE_DIR   = "/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang"
+STORE_DIR   = "/groups/binxuwang/binxuwanglab/Harvard_Transfer"
 DEFAULT_DATA = os.path.join(STORE_DIR, "Datasets")
 DEFAULT_OUT  = os.path.join(STORE_DIR, "DL_Projects", "adv_train_image_score_study")
 

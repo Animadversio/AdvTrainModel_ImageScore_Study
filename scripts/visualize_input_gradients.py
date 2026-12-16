@@ -32,10 +32,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from robustness.datasets import CIFAR
 from robustness import model_utils
 
+STANDALONE_SCRIPT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'scripts', 'train_cifar10_adv_standalone.py')
+
 CIFAR10_CLASSES = ['airplane', 'automobile', 'bird', 'cat', 'deer',
                    'dog', 'frog', 'horse', 'ship', 'truck']
 
-DATA_PATH = '/n/holylfs06/LABS/kempner_fellow_binxuwang/Users/binxuwang/Datasets'
+DATA_PATH = '/groups/binxuwang/binxuwanglab/Harvard_Transfer/Datasets'
 
 
 def get_args():
@@ -101,8 +105,12 @@ def compute_input_gradients(model, imgs, labels, n_smooth=1, noise_std=0.05):
         else:
             inp = imgs.cuda().requires_grad_(True)
 
-        # Forward through AttackerModel (normalizes internally, returns logits)
-        output = model(inp, with_image=False)
+        # Forward — handles both robustness AttackerModel (with_image=False)
+        # and standalone NormalizedModel (plain forward)
+        try:
+            output = model(inp, with_image=False)
+        except TypeError:
+            output = model(inp)
         logits = output[0] if isinstance(output, tuple) else output
 
         # Gradient of correct-class logit w.r.t. input
@@ -227,6 +235,42 @@ def make_grid_figure(orig_imgs, grad_imgs, labels, label=None, upsample=6):
     return fig
 
 
+def load_model(ckpt_path):
+    """Load model from either robustness-library or standalone checkpoint format.
+
+    Returns (model_on_cuda, epoch).
+    """
+    if not (ckpt_path and os.path.isfile(ckpt_path)):
+        # No checkpoint — load robustness random init
+        ds = CIFAR(DATA_PATH)
+        model, _ = model_utils.make_and_restore_model(arch='resnet18', dataset=ds)
+        return model.cuda().eval(), 'random'
+
+    raw = torch.load(ckpt_path, map_location='cpu', weights_only=False)
+    epoch = raw.get('epoch', '?')
+
+    # Detect format by key presence
+    if 'model' in raw and 'mean' in raw.get('model', {}):
+        # Standalone format: state_dict saved from NormalizedModel
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('standalone', STANDALONE_SCRIPT)
+        standalone = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(standalone)
+
+        backbone = standalone.ResNet18()
+        model = standalone.NormalizedModel(backbone, standalone.CIFAR_MEAN, standalone.CIFAR_STD)
+        model.load_state_dict(raw['model'])
+        print(f"=> loaded standalone checkpoint '{ckpt_path}' (epoch {epoch})")
+    else:
+        # Robustness library format
+        ds = CIFAR(DATA_PATH)
+        model, ckpt_out = model_utils.make_and_restore_model(
+            arch='resnet18', dataset=ds, resume_path=ckpt_path)
+        epoch = ckpt_out.get('epoch', epoch) if ckpt_out else epoch
+
+    return model.cuda().eval(), epoch
+
+
 def main():
     args = get_args()
     torch.manual_seed(args.seed)
@@ -240,12 +284,8 @@ def main():
     print(f"Checkpoint : {args.ckpt}")
     print(f"Output     : {args.out}")
 
-    # Load model
-    ds = CIFAR(args.data)
-    resume = args.ckpt if (args.ckpt and os.path.isfile(args.ckpt)) else None
-    model, ckpt = model_utils.make_and_restore_model(
-        arch='resnet18', dataset=ds, resume_path=resume)
-    epoch = ckpt.get('epoch', '?') if ckpt else 'random'
+    # Load model — support both robustness lib and standalone checkpoint formats
+    model, epoch = load_model(args.ckpt)
     print(f"Loaded epoch {epoch}")
 
     # Get one image per class
